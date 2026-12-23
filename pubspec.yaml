@@ -1,0 +1,23 @@
+name: bhookh_radar
+description: Live crowdsourced late-night food & dhaba radar app.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  geolocator: ^13.0.0
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  crypto: ^3.0.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
