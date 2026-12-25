@@ -13,6 +13,7 @@ dependencies:
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
   crypto: ^3.0.3
+  supabase_flutter: ^2.18.6
 
 dev_dependencies:
   flutter_test:

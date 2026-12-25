@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'config.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/bhookh_radar_controller.dart';
 import 'models/spot_model.dart';
@@ -8,10 +12,15 @@ import 'repositories/auth_repository.dart';
 import 'screens/add_spot_screen.dart';
 import 'screens/map_radar_screen.dart';
 import 'screens/spot_detail_screen.dart';
+import 'services/supabase_spot_repository.dart';
 import 'services/user_activity_tracker.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(
+    url: AppConfig.supabaseUrl,
+    anonKey: AppConfig.supabaseAnonKey,
+  );
   runApp(const BhookhRadarApp());
 }
 
@@ -32,12 +41,19 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
     repository: LocalAuthRepository(),
   );
   final UserActivityTracker _activityTracker = UserActivityTracker();
+  final SupabaseSpotRepository _spotRepository = SupabaseSpotRepository();
   late final BhookhRadarController _controller = BhookhRadarController(
+    repository: _spotRepository,
+    initialSpots: const <SpotModel>[],
     authController: _authController,
     activityTracker: _activityTracker,
   );
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final GlobalKey<ScaffoldMessengerState> _messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
 
+  Timer? _refreshTimer;
+  String? _loginMessage;
   bool _isBootstrapped = false;
 
   @override
@@ -52,20 +68,53 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
       await _activityTracker.loadFromStorage();
     } catch (_) {
       // Safe fallback if local storage read fails
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isBootstrapped = true;
-        });
-      }
+    }
+
+    try {
+      await _spotRepository.ensureSignedIn();
+      _loginMessage = 'Login OK ✅';
+    } catch (e) {
+      debugPrint('LOGIN ERROR: $e');
+      _loginMessage = 'Login error: $e';
+    }
+
+    try {
+      await _controller.loadInitialSpots();
+      _spotRepository.listenForChanges(_controller.refreshFromServer);
+    } catch (_) {
+      // Controller khud error set karta hai
+    }
+
+    // Realtime band ho jaye to bhi list har minute apne aap naya ho
+    _refreshTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _controller.refreshFromServer(),
+    );
+
+    if (mounted) {
+      setState(() {
+        _isBootstrapped = true;
+      });
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _showMessage(_loginMessage),
+      );
     }
   }
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
+    _spotRepository.stopListening();
     _controller.dispose();
     _authController.dispose();
     super.dispose();
+  }
+
+  void _showMessage(String? message) {
+    if (message == null || message.isEmpty) return;
+    _messengerKey.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _openAddSpot() {
@@ -77,10 +126,11 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
         MaterialPageRoute<SpotModel>(
           builder: (_) => AddSpotScreen(
             recentSpotCreationTimes: _controller.recentSpotCreations,
-            onSpotCreated: (SpotModel createdSpot, DateTime createdAt) {
-              _controller
+            onSpotCreated: (SpotModel createdSpot, DateTime createdAt) async {
+              final bool ok = await _controller
                   .addSpot(createdSpot, createdAt)
                   .catchError((_) => false);
+              if (!ok) _showMessage(_controller.lastError);
             },
           ),
         ),
@@ -105,10 +155,12 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
               return SpotDetailScreen(
                 spot: latestSpot,
                 lastVoteAtForThisSpot: _controller.lastVoteAtForSpot(spot.id),
-                onSpotUpdated: (SpotModel updatedSpot, DateTime votedAt) {
-                  _controller
+                onSpotUpdated: (SpotModel updatedSpot, DateTime votedAt) async {
+                  final bool ok = await _controller
                       .updateSpot(updatedSpot, votedAt)
                       .catchError((_) => false);
+                  if (ok) return null;
+                  return _controller.lastError ?? 'Update nahi ho paya.';
                 },
               );
             },
@@ -124,6 +176,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: _navigatorKey,
+      scaffoldMessengerKey: _messengerKey,
       title: 'Bhookh Radar',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(

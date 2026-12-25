@@ -8,7 +8,10 @@ import '../services/location_service.dart';
 class SpotDetailScreen extends StatefulWidget {
   final SpotModel spot;
   final DateTime? lastVoteAtForThisSpot;
-  final void Function(SpotModel updatedSpot, DateTime votedAt)? onSpotUpdated;
+
+  /// Server ka jawab: null = sab theek, warna error ka message.
+  final Future<String?> Function(SpotModel updatedSpot, DateTime votedAt)?
+      onSpotUpdated;
 
   const SpotDetailScreen({
     super.key,
@@ -143,17 +146,38 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
       distanceMeters: nextDistance,
     );
 
+    // Turant screen par dikhao, par server ka jawab aane tak buttons band rakho
     setState(() {
       _spot = updated;
-      _lastVoteAt = nowUtc;
-      _isSubmitting = false;
-      _feedbackMessage = hasValidDistance
-          ? 'Status "${newStatus.label}" update ho gaya (${geoResult.distanceMeters.round()}m se verified).'
-          : 'Status "${newStatus.label}" update ho gaya.';
-      _isFeedbackError = false;
     });
 
-    widget.onSpotUpdated?.call(updated, nowUtc);
+    String? serverError;
+    try {
+      serverError = await widget.onSpotUpdated?.call(updated, nowUtc);
+    } catch (_) {
+      serverError = 'Server se sync nahi hua. Dobara try karo.';
+    }
+    if (!mounted) return;
+
+    setState(() {
+      _isSubmitting = false;
+      if (serverError == null) {
+        _lastVoteAt = nowUtc;
+        _feedbackMessage = hasValidDistance
+            ? 'Status "${newStatus.label}" update ho gaya (${geoResult.distanceMeters.round()}m se verified).'
+            : 'Status "${newStatus.label}" update ho gaya.';
+        _isFeedbackError = false;
+      } else {
+        _feedbackMessage = serverError;
+        _isFeedbackError = true;
+      }
+    });
+
+    // Server wali asli state se screen ko milao (galat vote ho to wapas purani dikhe)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isSubmitting) return;
+      setState(() => _spot = widget.spot);
+    });
   }
 
   String _formatDistanceText() {

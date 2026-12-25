@@ -87,18 +87,42 @@ class BhookhRadarController extends ChangeNotifier {
 
     try {
       final List<SpotModel> fetched = await _repository.fetchSpots();
-      if (fetched.isNotEmpty) {
-        _spots
-          ..clear()
-          ..addAll(fetched);
-      }
+      _spots
+        ..clear()
+        ..addAll(fetched);
     } catch (_) {
-      _lastError =
-          'Spots load karne mein problem aayi. Local data dikhaya ja raha hai.';
+      _lastError = 'Spots load nahi hue. Internet check karo.';
     } finally {
       _isSyncing = false;
       notifyListeners();
     }
+  }
+
+  /// Chupchap server se list dobara lo (realtime aur sync ke liye).
+  Future<void> refreshFromServer() async {
+    try {
+      final List<SpotModel> fetched = await _repository.fetchSpots();
+      _spots
+        ..clear()
+        ..addAll(fetched);
+    } catch (_) {
+      // purani list dikhti rahegi
+    }
+    notifyListeners();
+  }
+
+  String _friendlyError(Object e) {
+    final String t = e.toString();
+    if (t.contains('daily limit')) {
+      return 'Aaj ki spot limit poori ho chuki hai.';
+    }
+    if (t.contains('cooldown')) {
+      return 'Is spot ka status abhi update nahi ho sakta, thodi der baad try karo.';
+    }
+    if (t.contains('login required')) {
+      return 'Login nahi hua. App dobara kholo.';
+    }
+    return 'Server se sync nahi hua. Dobara try karo.';
   }
 
   Future<bool> addSpot(
@@ -139,11 +163,13 @@ class BhookhRadarController extends ChangeNotifier {
         createdAtUtc: createdUtc,
         userHash: effectiveUserId,
       );
-    } catch (_) {
-      _lastError = 'Spot local mein save hua, par server sync mein der hui.';
-      notifyListeners();
+      await refreshFromServer();
+      return true;
+    } catch (e) {
+      _lastError = _friendlyError(e);
+      await refreshFromServer();
+      return false;
     }
-    return true;
   }
 
   Future<bool> updateSpot(
@@ -191,11 +217,13 @@ class BhookhRadarController extends ChangeNotifier {
         votedAtUtc: votedUtc,
         userHash: effectiveUserId,
       );
-    } catch (_) {
-      _lastError = 'Status update local mein apply hua, par sync pending hai.';
-      notifyListeners();
+      await refreshFromServer();
+      return true;
+    } catch (e) {
+      _lastError = _friendlyError(e);
+      await refreshFromServer();
+      return false;
     }
-    return true;
   }
 
   void replaceAllSpots(List<SpotModel> newSpots) {
