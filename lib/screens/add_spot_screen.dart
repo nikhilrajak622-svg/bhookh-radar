@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/i18n/lang_controller.dart';
 import '../core/security/privacy_guard.dart';
 import '../models/spot_model.dart';
 import '../services/location_service.dart';
@@ -52,6 +53,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
 
   Future<void> _handleSaveSpot() async {
     if (_isSaving) return;
+    final LangController lang = LangScope.read(context);
 
     // 1. Check rolling 24-hour spot creation quota
     final ActionLimitResult quotaCheck = PrivacyGuard.canAddNewSpot(
@@ -106,8 +108,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
         !_isValidCoordinate(pos.latitude, pos.longitude)) {
       setState(() {
         _isSaving = false;
-        _errorMessage = locResult.message ??
-            'Valid GPS location nahi mil paayi. Location/GPS check karke dobara try karein.';
+        _errorMessage = locResult.message ?? lang.t('add.gpsError');
       });
       return;
     }
@@ -144,8 +145,10 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final LangController lang = LangScope.of(context);
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Naya Spot Add Karein')),
+      appBar: AppBar(title: Text(lang.t('add.title'))),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Form(
@@ -154,7 +157,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                'Spot Ka Naam',
+                lang.t('add.name'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
@@ -163,9 +166,9 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
                 enabled: !_isSaving,
                 maxLength: 50,
                 textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  hintText: 'e.g., Station Gate Chai & Paratha',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  hintText: lang.t('add.nameHint'),
+                  border: const OutlineInputBorder(),
                 ),
                 validator: (String? value) {
                   return PrivacyGuard.validateSpotName(value ?? '');
@@ -173,7 +176,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
               ),
               const SizedBox(height: 16),
               Text(
-                'Food / Shop Category',
+                lang.t('add.category'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
@@ -182,7 +185,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
                 runSpacing: 8,
                 children: SpotCategory.values.map((SpotCategory cat) {
                   return ChoiceChip(
-                    label: Text(cat.label),
+                    label: Text(lang.categoryLabel(cat)),
                     selected: _selectedCategory == cat,
                     onSelected: _isSaving
                         ? null
@@ -195,7 +198,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
               ),
               const SizedBox(height: 20),
               Text(
-                'Abhi Ka Status',
+                lang.t('add.status'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
@@ -208,7 +211,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
                   SpotStatus.closed,
                 ].map((SpotStatus st) {
                   return ChoiceChip(
-                    label: Text(st.label),
+                    label: Text(lang.statusLabel(st)),
                     selected: _selectedStatus == st,
                     onSelected: _isSaving
                         ? null
@@ -221,7 +224,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
               ),
               const SizedBox(height: 20),
               Text(
-                'Alert Tag (Optional)',
+                lang.t('add.alert'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
@@ -229,13 +232,8 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: SpotAlert.values.map((SpotAlert alert) {
-                  final String label = switch (alert) {
-                    SpotAlert.none => 'No Alert',
-                    SpotAlert.policeRound => 'Police Round',
-                    SpotAlert.heavyRush => 'Heavy Rush',
-                  };
                   return ChoiceChip(
-                    label: Text(label),
+                    label: Text(lang.alertChip(alert)),
                     selected: _selectedAlert == alert,
                     onSelected: _isSaving
                         ? null
@@ -248,7 +246,9 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
               ),
               const SizedBox(height: 16),
               Text(
-                'Note: Spot aapki current GPS location par pin hoga aur max ${AppConstants.maxNewSpotsPerDay} spots/24h add kiye ja sakte hain.',
+                lang.t('add.note', <String, String>{
+                  'max': '${AppConstants.maxNewSpotsPerDay}',
+                }),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               if (_errorMessage != null) ...<Widget>[
@@ -282,7 +282,9 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.save),
-                  label: Text(_isSaving ? 'Saving...' : 'Spot Save Karein'),
+                  label: Text(
+                    _isSaving ? lang.t('add.saving') : lang.t('add.save'),
+                  ),
                 ),
               ),
             ],

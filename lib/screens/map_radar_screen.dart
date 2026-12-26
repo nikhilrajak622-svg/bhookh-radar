@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart' hide DistanceCalculator;
 
 import '../core/constants/app_constants.dart';
+import '../core/i18n/lang_controller.dart';
 import '../core/utils/distance_calculator.dart';
 import '../models/spot_model.dart';
 import '../services/location_service.dart';
@@ -36,7 +37,8 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
   LatLng _currentCenter = _fallbackCenter;
   bool _hasUserFix = false;
   bool _isLoading = true;
-  String? _statusMessage;
+  bool _locationFailed = false;
+  String? _locationFailMessage;
   double _selectedRadiusKm = AppConstants.defaultRadarRadiusKm;
   SpotModel? _activeSpot;
   List<SpotModel> _allSpots = <SpotModel>[];
@@ -107,7 +109,8 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
     if (!mounted) return;
     setState(() {
       _isLoading = true;
-      _statusMessage = null;
+      _locationFailed = false;
+      _locationFailMessage = null;
     });
 
     final LocationResult result = await _locationService.getCurrentLocation();
@@ -130,8 +133,8 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
       setState(() {
         _hasUserFix = false;
         _isLoading = false;
-        _statusMessage = result.message ??
-            'GPS fix nahi mila. Default map area dikhaya ja raha hai.';
+        _locationFailed = true;
+        _locationFailMessage = result.message;
         _allSpots = sorted;
       });
     }
@@ -156,22 +159,27 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
     }).toList();
   }
 
-  String _formatDistance(double? meters) {
+  String _formatDistance(double? meters, LangController lang) {
     if (meters == null || meters.isNaN || meters.isInfinite) {
       return '-- m';
     }
     if (meters < 1000) {
-      return '${meters.round()} m';
+      return lang.t('dist.shortM', <String, String>{'n': '${meters.round()}'});
     }
-    return '${(meters / 1000).toStringAsFixed(1)} km';
+    return lang.t(
+      'dist.shortKm',
+      <String, String>{'n': (meters / 1000).toStringAsFixed(1)},
+    );
   }
 
-  String _formatLastVerified(DateTime? dt) {
-    if (dt == null) return 'Unverified';
+  String _formatLastVerified(DateTime? dt, LangController lang) {
+    if (dt == null) return lang.t('time.unverified');
     final Duration diff = DateTime.now().difference(dt.toLocal());
-    if (diff.isNegative || diff.inMinutes < 1) return 'Just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    return '${diff.inHours}h ago';
+    if (diff.isNegative || diff.inMinutes < 1) return lang.t('time.justNow');
+    if (diff.inMinutes < 60) {
+      return lang.t('time.minAgo', <String, String>{'n': '${diff.inMinutes}'});
+    }
+    return lang.t('time.hourAgo', <String, String>{'n': '${diff.inHours}'});
   }
 
   static List<SpotModel> _sampleSpots() {
@@ -206,15 +214,33 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final LangController lang = LangScope.of(context);
     final List<SpotModel> visibleSpots = _nearbySpots;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Bhookh Radar'),
         actions: <Widget>[
+          PopupMenuButton<AppLang>(
+            icon: const Icon(Icons.translate),
+            tooltip: lang.t('map.language'),
+            onSelected: (AppLang value) => lang.setLang(value),
+            itemBuilder: (BuildContext context) => <PopupMenuEntry<AppLang>>[
+              CheckedPopupMenuItem<AppLang>(
+                value: AppLang.english,
+                checked: lang.current == AppLang.english,
+                child: const Text('English'),
+              ),
+              CheckedPopupMenuItem<AppLang>(
+                value: AppLang.hinglish,
+                checked: lang.current == AppLang.hinglish,
+                child: const Text('Hinglish'),
+              ),
+            ],
+          ),
           PopupMenuButton<double>(
             initialValue: _selectedRadiusKm,
-            tooltip: 'Radar Radius',
+            tooltip: lang.t('map.radarRadius'),
             onSelected: (double value) {
               if (!mounted) return;
               setState(() {
@@ -243,7 +269,7 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.my_location),
-            tooltip: 'Refresh Location',
+            tooltip: lang.t('map.refreshLocation'),
             onPressed: _isLoading ? null : _refreshLocationAndSpots,
           ),
         ],
@@ -251,18 +277,18 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: widget.onAddSpotTap,
         icon: const Icon(Icons.add_location_alt),
-        label: const Text('Add Spot'),
+        label: Text(lang.t('map.addSpot')),
       ),
       body: Column(
         children: <Widget>[
-          if (_statusMessage != null)
+          if (_locationFailed)
             MaterialBanner(
-              content: Text(_statusMessage!),
+              content: Text(_locationFailMessage ?? lang.t('map.gpsFallback')),
               leading: const Icon(Icons.info_outline),
               actions: <Widget>[
                 TextButton(
                   onPressed: _refreshLocationAndSpots,
-                  child: const Text('RETRY'),
+                  child: Text(lang.t('map.retry')),
                 ),
               ],
             ),
@@ -329,7 +355,12 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        '${_selectedRadiusKm.toStringAsFixed(0)} km ke andar koi spot nahi mila. Radius badhayein ya naya spot add karein.',
+                        lang.t(
+                          'map.empty',
+                          <String, String>{
+                            'km': _selectedRadiusKm.toStringAsFixed(0),
+                          },
+                        ),
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -341,7 +372,8 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
                     itemBuilder: (BuildContext context, int index) {
                       final SpotModel spot = visibleSpots[index];
                       final bool isHighlighted = _activeSpot?.id == spot.id;
-                      final String? alertText = spot.activeAlert.badgeLabel;
+                      final String? alertText =
+                          lang.alertBadge(spot.activeAlert);
 
                       return ListTile(
                         selected: isHighlighted,
@@ -360,7 +392,7 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         subtitle: Text(
-                          '${spot.effectiveStatus.label} • ${_formatDistance(spot.distanceMeters)} • ${_formatLastVerified(spot.lastVerifiedAt)}'
+                          '${lang.statusLabel(spot.effectiveStatus)} • ${_formatDistance(spot.distanceMeters, lang)} • ${_formatLastVerified(spot.lastVerifiedAt, lang)}'
                           '${alertText != null ? ' • $alertText' : ''}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,

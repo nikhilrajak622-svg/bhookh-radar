@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/bhookh_radar_controller.dart';
+import 'core/i18n/lang_controller.dart';
 import 'models/spot_model.dart';
 import 'repositories/auth_repository.dart';
 import 'screens/add_spot_screen.dart';
@@ -37,6 +38,7 @@ class BhookhRadarApp extends StatefulWidget {
 }
 
 class _BhookhRadarAppState extends State<BhookhRadarApp> {
+  final LangController _lang = LangController();
   final AuthController _authController = AuthController(
     repository: LocalAuthRepository(),
   );
@@ -47,13 +49,14 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
     initialSpots: const <SpotModel>[],
     authController: _authController,
     activityTracker: _activityTracker,
+    translate: _lang.t,
   );
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
   Timer? _refreshTimer;
-  String? _loginMessage;
+  String? _startupMessage;
   bool _isBootstrapped = false;
 
   @override
@@ -64,18 +67,19 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
 
   Future<void> _bootstrap() async {
     try {
+      await _lang.load();
       await _authController.initialize();
       await _activityTracker.loadFromStorage();
     } catch (_) {
       // Safe fallback if local storage read fails
     }
 
+    String? startupMessage;
     try {
       await _spotRepository.ensureSignedIn();
-      _loginMessage = 'Login OK ✅';
     } catch (e) {
       debugPrint('LOGIN ERROR: $e');
-      _loginMessage = 'Login error: $e';
+      startupMessage = _lang.t('login.error', <String, String>{'error': '$e'});
     }
 
     try {
@@ -84,6 +88,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
     } catch (_) {
       // Controller khud error set karta hai
     }
+    startupMessage ??= _controller.lastError;
 
     // Realtime band ho jaye to bhi list har minute apne aap naya ho
     _refreshTimer = Timer.periodic(
@@ -91,14 +96,14 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
       (_) => _controller.refreshFromServer(),
     );
 
-    if (mounted) {
-      setState(() {
-        _isBootstrapped = true;
-      });
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _showMessage(_loginMessage),
-      );
-    }
+    if (!mounted) return;
+    setState(() {
+      _startupMessage = startupMessage;
+      _isBootstrapped = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _showMessage(_startupMessage),
+    );
   }
 
   @override
@@ -107,6 +112,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
     _spotRepository.stopListening();
     _controller.dispose();
     _authController.dispose();
+    _lang.dispose();
     super.dispose();
   }
 
@@ -160,7 +166,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
                       .updateSpot(updatedSpot, votedAt)
                       .catchError((_) => false);
                   if (ok) return null;
-                  return _controller.lastError ?? 'Update nahi ho paya.';
+                  return _controller.lastError ?? _lang.t('err.updateFailed');
                 },
               );
             },
@@ -174,35 +180,38 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      navigatorKey: _navigatorKey,
-      scaffoldMessengerKey: _messengerKey,
-      title: 'Bhookh Radar',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepOrange),
-        useMaterial3: true,
-      ),
-      home: !_isBootstrapped
-          ? const Scaffold(
-              body: Center(
-                child: CircularProgressIndicator(),
+    return LangScope(
+      controller: _lang,
+      child: MaterialApp(
+        navigatorKey: _navigatorKey,
+        scaffoldMessengerKey: _messengerKey,
+        title: 'Bhookh Radar',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepOrange),
+          useMaterial3: true,
+        ),
+        home: !_isBootstrapped
+            ? const Scaffold(
+                body: Center(
+                  child: CircularProgressIndicator(),
+                ),
+              )
+            : ListenableBuilder(
+                listenable: Listenable.merge(<Listenable>[
+                  _controller,
+                  _authController,
+                ]),
+                builder: (BuildContext context, _) {
+                  return MapRadarScreen(
+                    initialSpots: _controller.spots,
+                    onAddSpotTap: _openAddSpot,
+                    onSpotSelected: _openSpotDetail,
+                    tileProvider: widget.mapTileProvider,
+                  );
+                },
               ),
-            )
-          : ListenableBuilder(
-              listenable: Listenable.merge(<Listenable>[
-                _controller,
-                _authController,
-              ]),
-              builder: (BuildContext context, _) {
-                return MapRadarScreen(
-                  initialSpots: _controller.spots,
-                  onAddSpotTap: _openAddSpot,
-                  onSpotSelected: _openSpotDetail,
-                  tileProvider: widget.mapTileProvider,
-                );
-              },
-            ),
+      ),
     );
   }
 }

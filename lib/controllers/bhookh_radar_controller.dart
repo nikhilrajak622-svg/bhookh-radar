@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../core/i18n/lang_controller.dart';
 import '../models/spot_model.dart';
 import '../services/spot_repository.dart';
 import '../services/user_activity_tracker.dart';
@@ -10,7 +11,9 @@ class BhookhRadarController extends ChangeNotifier {
     List<SpotModel>? initialSpots,
     AuthController? authController,
     UserActivityTracker? activityTracker,
+    Translate? translate,
   })  : _authController = authController,
+        _translate = translate,
         _activityTracker = activityTracker ?? UserActivityTracker(),
         _repository = repository ??
             InMemorySpotRepository(
@@ -26,6 +29,7 @@ class BhookhRadarController extends ChangeNotifier {
   final List<DateTime> _recentSpotCreations = <DateTime>[];
   final AuthController? _authController;
   final UserActivityTracker _activityTracker;
+  final Translate? _translate;
 
   bool _isSyncing = false;
   String? _lastError;
@@ -40,6 +44,9 @@ class BhookhRadarController extends ChangeNotifier {
   String? get lastError => _lastError;
 
   String get activeUserId => _resolveUserId(null);
+
+  String _t(String key, [Map<String, String>? args]) =>
+      _translate?.call(key, args) ?? key;
 
   bool canCreateNewSpot({String? userHash, DateTime? now}) {
     return _activityTracker.canCreateSpot(
@@ -91,7 +98,7 @@ class BhookhRadarController extends ChangeNotifier {
         ..clear()
         ..addAll(fetched);
     } catch (_) {
-      _lastError = 'Spots load nahi hue. Internet check karo.';
+      _lastError = _t('err.loadSpots');
     } finally {
       _isSyncing = false;
       notifyListeners();
@@ -112,17 +119,11 @@ class BhookhRadarController extends ChangeNotifier {
   }
 
   String _friendlyError(Object e) {
-    final String t = e.toString();
-    if (t.contains('daily limit')) {
-      return 'Aaj ki spot limit poori ho chuki hai.';
-    }
-    if (t.contains('cooldown')) {
-      return 'Is spot ka status abhi update nahi ho sakta, thodi der baad try karo.';
-    }
-    if (t.contains('login required')) {
-      return 'Login nahi hua. App dobara kholo.';
-    }
-    return 'Server se sync nahi hua. Dobara try karo.';
+    final String text = e.toString();
+    if (text.contains('daily limit')) return _t('err.dailyLimit');
+    if (text.contains('cooldown')) return _t('err.cooldown');
+    if (text.contains('login required')) return _t('err.loginRequired');
+    return _t('err.sync');
   }
 
   Future<bool> addSpot(
@@ -137,11 +138,12 @@ class BhookhRadarController extends ChangeNotifier {
       userId: effectiveUserId,
       now: createdUtc,
     )) {
-      _lastError = '24 ghante ki spot creation limit poori ho chuki hai.';
+      _lastError = _t('err.localQuota');
       notifyListeners();
       return false;
     }
 
+    // Turant screen par dikhao (server ka jawab aane tak)
     final int existingIndex =
         _spots.indexWhere((SpotModel s) => s.id == newSpot.id);
     if (existingIndex >= 0) {
@@ -149,11 +151,6 @@ class BhookhRadarController extends ChangeNotifier {
     } else {
       _spots.insert(0, newSpot);
     }
-    _recentSpotCreations.add(createdUtc);
-    await _activityTracker.recordSpotCreated(
-      userId: effectiveUserId,
-      now: createdUtc,
-    );
     _lastError = null;
     notifyListeners();
 
@@ -163,13 +160,26 @@ class BhookhRadarController extends ChangeNotifier {
         createdAtUtc: createdUtc,
         userHash: effectiveUserId,
       );
-      await refreshFromServer();
-      return true;
     } catch (e) {
+      // Server ne mana kiya: local limit use mat karo, aur atka hua spot hatao
       _lastError = _friendlyError(e);
+      _spots.removeWhere((SpotModel s) => s.id == newSpot.id);
       await refreshFromServer();
       return false;
     }
+
+    // Server ne maan liya, ab local limit gino
+    _recentSpotCreations.add(createdUtc);
+    try {
+      await _activityTracker.recordSpotCreated(
+        userId: effectiveUserId,
+        now: createdUtc,
+      );
+    } catch (_) {
+      // Local record fail ho to bhi spot ban chuka hai
+    }
+    await refreshFromServer();
+    return true;
   }
 
   Future<bool> updateSpot(
@@ -179,37 +189,31 @@ class BhookhRadarController extends ChangeNotifier {
   }) async {
     final String effectiveUserId = _resolveUserId(userHash);
     final DateTime votedUtc = votedAt.toUtc();
+    final String spotId = updatedSpot.id;
 
     if (!_activityTracker.canUpdateStatus(
-      spotId: updatedSpot.id,
+      spotId: spotId,
       userId: effectiveUserId,
       now: votedUtc,
     )) {
       final Duration waitTime = _activityTracker.remainingStatusCooldown(
-        spotId: updatedSpot.id,
+        spotId: spotId,
         userId: effectiveUserId,
         now: votedUtc,
       );
       final int mins = waitTime.inMinutes.clamp(1, 60);
-      _lastError =
-          'Is spot ka status update karne ke liye $mins min baaki hain.';
+      _lastError = _t('err.localCooldown', <String, String>{'mins': '$mins'});
       notifyListeners();
       return false;
     }
 
-    final int index =
-        _spots.indexWhere((SpotModel s) => s.id == updatedSpot.id);
+    final int index = _spots.indexWhere((SpotModel s) => s.id == spotId);
+    final SpotModel? previous = index >= 0 ? _spots[index] : null;
     if (index >= 0) {
       _spots[index] = updatedSpot;
-      _lastVoteBySpotId[updatedSpot.id] = votedUtc;
-      await _activityTracker.recordStatusUpdate(
-        spotId: updatedSpot.id,
-        userId: effectiveUserId,
-        now: votedUtc,
-      );
-      _lastError = null;
-      notifyListeners();
     }
+    _lastError = null;
+    notifyListeners();
 
     try {
       await _repository.updateSpotStatus(
@@ -217,13 +221,29 @@ class BhookhRadarController extends ChangeNotifier {
         votedAtUtc: votedUtc,
         userHash: effectiveUserId,
       );
-      await refreshFromServer();
-      return true;
     } catch (e) {
+      // Server ne mana kiya: purani status wapas, cooldown mat lagao
       _lastError = _friendlyError(e);
+      if (previous != null) {
+        final int idx = _spots.indexWhere((SpotModel s) => s.id == spotId);
+        if (idx >= 0) _spots[idx] = previous;
+      }
       await refreshFromServer();
       return false;
     }
+
+    _lastVoteBySpotId[spotId] = votedUtc;
+    try {
+      await _activityTracker.recordStatusUpdate(
+        spotId: spotId,
+        userId: effectiveUserId,
+        now: votedUtc,
+      );
+    } catch (_) {
+      // Local record fail ho to bhi vote ho chuka hai
+    }
+    await refreshFromServer();
+    return true;
   }
 
   void replaceAllSpots(List<SpotModel> newSpots) {
