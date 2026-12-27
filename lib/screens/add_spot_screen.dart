@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import '../core/constants/app_constants.dart';
 import '../core/i18n/lang_controller.dart';
 import '../core/security/privacy_guard.dart';
+import '../core/spot_rules.dart';
 import '../models/spot_model.dart';
 import '../services/location_service.dart';
 
@@ -114,11 +115,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
     }
 
     final DateTime nowUtc = DateTime.now().toUtc();
-    final DateTime expiryUtc = _selectedStatus == SpotStatus.closed
-        ? nowUtc.add(const Duration(hours: 4))
-        : nowUtc.add(
-            const Duration(hours: AppConstants.spotStatusExpiryHours),
-          );
+    final DateTime expiryUtc = nowUtc.add(spotLifetime);
 
     final String uniqueId = 'spot_${nowUtc.microsecondsSinceEpoch}';
     final SpotModel createdSpot = SpotModel(

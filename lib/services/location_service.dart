@@ -48,7 +48,7 @@ class LocationService {
       if (!serviceEnabled) {
         return LocationResult.failure(
           LocationErrorType.serviceDisabled,
-          'GPS band hai. Location on karke dobara try karein.',
+          'Location services are off. Turn on GPS and try again.',
         );
       }
 
@@ -58,7 +58,7 @@ class LocationService {
         if (permission == LocationPermission.denied) {
           return LocationResult.failure(
             LocationErrorType.permissionDenied,
-            'Location permission nahi mili. Aas-paas ke spots aur verification ke liye permission dein.',
+            'Location permission was denied. Please allow it to see nearby spots and verify updates.',
           );
         }
       }
@@ -66,7 +66,7 @@ class LocationService {
       if (permission == LocationPermission.deniedForever) {
         return LocationResult.failure(
           LocationErrorType.permissionPermanentlyDenied,
-          'Location permission permanently block hai. Settings mein jaakar enable karein.',
+          'Location permission is permanently blocked. Enable it in your device settings.',
         );
       }
 
@@ -91,7 +91,7 @@ class LocationService {
     } catch (_) {
       return LocationResult.failure(
         LocationErrorType.timeoutOrHardwareError,
-        'Location fetch karne mein time laga ya GPS signal weak hai. Dobara try karein.',
+        'Getting your location took too long or the GPS signal is weak. Please try again.',
       );
     }
   }
@@ -114,7 +114,7 @@ class LocationService {
       return GeofenceCheckResult(
         isAllowed: false,
         distanceMeters: -1,
-        message: locResult.message ?? 'Location verify nahi ho saki.',
+        message: locResult.message ?? 'Could not verify your location.',
       );
     }
 
@@ -129,7 +129,8 @@ class LocationService {
       return const GeofenceCheckResult(
         isAllowed: false,
         distanceMeters: -1,
-        message: 'Spot se distance calculate nahi ho paaya. Dobara try karein.',
+        message:
+            'Could not calculate the distance to the spot. Please try again.',
       );
     }
 
@@ -137,7 +138,7 @@ class LocationService {
       return GeofenceCheckResult(
         isAllowed: true,
         distanceMeters: rawDistance,
-        message: 'Verified: Aap spot se ${rawDistance.round()}m door hain.',
+        message: 'Verified: you are ${rawDistance.round()} m from the spot.',
       );
     }
 
@@ -145,7 +146,7 @@ class LocationService {
       isAllowed: false,
       distanceMeters: rawDistance,
       message:
-          'Aap spot se ${rawDistance.round()}m door hain. Status update ke liye ${effectiveRadius.round()}m ke andar hona zaroori hai.',
+          'You are ${rawDistance.round()} m from the spot. You need to be within ${effectiveRadius.round()} m to update its status.',
     );
   }
 }

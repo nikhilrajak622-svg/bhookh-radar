@@ -96,7 +96,7 @@ class BhookhRadarController extends ChangeNotifier {
       final List<SpotModel> fetched = await _repository.fetchSpots();
       _spots
         ..clear()
-        ..addAll(fetched);
+        ..addAll(fetched.where((SpotModel s) => !s.isExpired));
     } catch (_) {
       _lastError = _t('err.loadSpots');
     } finally {
@@ -111,7 +111,7 @@ class BhookhRadarController extends ChangeNotifier {
       final List<SpotModel> fetched = await _repository.fetchSpots();
       _spots
         ..clear()
-        ..addAll(fetched);
+        ..addAll(fetched.where((SpotModel s) => !s.isExpired));
     } catch (_) {
       // purani list dikhti rahegi
     }
@@ -123,6 +123,8 @@ class BhookhRadarController extends ChangeNotifier {
     if (text.contains('daily limit')) return _t('err.dailyLimit');
     if (text.contains('cooldown')) return _t('err.cooldown');
     if (text.contains('login required')) return _t('err.loginRequired');
+    if (text.contains('not owner')) return _t('err.notOwner');
+    if (text.contains('expired')) return _t('err.expired');
     return _t('err.sync');
   }
 
@@ -242,6 +244,31 @@ class BhookhRadarController extends ChangeNotifier {
     } catch (_) {
       // Local record fail ho to bhi vote ho chuka hai
     }
+    await refreshFromServer();
+    return true;
+  }
+
+  /// Kya ye spot is device ke user ne banaya hai?
+  bool isOwner(String spotId) => _repository.isOwner(spotId);
+
+  /// Expire ho chuke spots list se hata do (server bhi inhe chhupa deta hai).
+  void pruneExpired() {
+    final int before = _spots.length;
+    _spots.removeWhere((SpotModel s) => s.isExpired);
+    if (_spots.length != before) notifyListeners();
+  }
+
+  Future<bool> deleteSpot(String spotId) async {
+    try {
+      await _repository.deleteSpot(spotId: spotId);
+    } catch (e) {
+      _lastError = _friendlyError(e);
+      notifyListeners();
+      return false;
+    }
+    _spots.removeWhere((SpotModel s) => s.id == spotId);
+    _lastError = null;
+    notifyListeners();
     await refreshFromServer();
     return true;
   }

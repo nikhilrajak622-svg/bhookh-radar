@@ -41,9 +41,9 @@ class PrivacyGuard {
       '',
     );
     final String collapsedSpaces = withoutControlChars.trim().replaceAll(
-      RegExp(r'\s+'),
-      ' ',
-    );
+          RegExp(r'\s+'),
+          ' ',
+        );
 
     if (collapsedSpaces.length <= maxLength) {
       return collapsedSpaces;
@@ -55,10 +55,10 @@ class PrivacyGuard {
   static String? validateSpotName(String input) {
     final String cleaned = sanitizeSpotName(input);
     if (cleaned.length < 3) {
-      return 'Spot ka naam kam se kam 3 characters ka hona chahiye.';
+      return 'Spot name must be at least 3 characters.';
     }
     if (cleaned.length > 50) {
-      return 'Spot ka naam 50 characters se zyada nahi ho sakta.';
+      return 'Spot name cannot be longer than 50 characters.';
     }
     return null;
   }
@@ -72,7 +72,7 @@ class PrivacyGuard {
     if (lastVoteAtForSpot == null) {
       return const ActionLimitResult(
         allowed: true,
-        message: 'Status update allow hai.',
+        message: 'Status update allowed.',
       );
     }
 
@@ -84,7 +84,7 @@ class PrivacyGuard {
     if (elapsed >= cooldown) {
       return const ActionLimitResult(
         allowed: true,
-        message: 'Status update allow hai.',
+        message: 'Status update allowed.',
       );
     }
 
@@ -95,8 +95,7 @@ class PrivacyGuard {
     return ActionLimitResult(
       allowed: false,
       remainingCooldown: remaining,
-      message:
-          'Is spot par agla update ${minsLeft}m ${secsLeft}s baad kar sakenge.',
+      message: 'You can update this spot again in ${minsLeft}m ${secsLeft}s.',
     );
   }
 
@@ -119,14 +118,14 @@ class PrivacyGuard {
     if (countLast24h < maxPerDay) {
       return const ActionLimitResult(
         allowed: true,
-        message: 'Naya spot add kiya ja sakta hai.',
+        message: 'You can add a new spot.',
       );
     }
 
     return ActionLimitResult(
       allowed: false,
       message:
-          'Aap pichle 24 ghanton mein maximum $maxPerDay naye spots add kar chuke hain.',
+          'You have already added the maximum of $maxPerDay new spots in the last 24 hours.',
     );
   }
 }

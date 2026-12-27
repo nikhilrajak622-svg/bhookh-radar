@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/i18n/lang_controller.dart';
 import '../core/security/privacy_guard.dart';
 import '../models/spot_model.dart';
 import '../services/location_service.dart';
@@ -9,15 +10,23 @@ class SpotDetailScreen extends StatefulWidget {
   final SpotModel spot;
   final DateTime? lastVoteAtForThisSpot;
 
+  /// Sirf spot banane wala status badal ya delete kar sakta hai.
+  final bool isOwner;
+
   /// Server ka jawab: null = sab theek, warna error ka message.
   final Future<String?> Function(SpotModel updatedSpot, DateTime votedAt)?
       onSpotUpdated;
+
+  /// Delete ka jawab: null = ho gaya, warna error ka message.
+  final Future<String?> Function()? onDelete;
 
   const SpotDetailScreen({
     super.key,
     required this.spot,
     this.lastVoteAtForThisSpot,
+    this.isOwner = false,
     this.onSpotUpdated,
+    this.onDelete,
   });
 
   @override
@@ -71,7 +80,8 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
   }
 
   Future<void> _submitStatusUpdate(SpotStatus newStatus) async {
-    if (_isSubmitting) return;
+    if (_isSubmitting || !widget.isOwner) return;
+    final LangController lang = LangScope.read(context);
 
     // 1. Check 15-minute cooldown first
     final ActionLimitResult cooldownCheck =
@@ -112,14 +122,17 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
       setState(() {
         _isSubmitting = false;
         _feedbackMessage = outsideRadius
-            ? 'Aap spot se ${geoResult.distanceMeters.round()}m door hain. ${AppConstants.maxVerificationRadiusMeters.round()}m ke andar aakar update karein.'
+            ? lang.t('det.farAway', <String, String>{
+                'd': '${geoResult.distanceMeters.round()}',
+                'm': '${AppConstants.maxVerificationRadiusMeters.round()}',
+              })
             : geoResult.message;
         _isFeedbackError = true;
       });
       return;
     }
 
-    // 3. Compute updated confidence score & expiry in UTC
+    // 3. Confidence badhao; expiry waisi hi rehti hai (spot ki 1 ghante ki zindagi)
     final bool isSameStatusAndNotExpired =
         !_spot.isExpired && _spot.currentStatus == newStatus;
     final int currentConfidence =
@@ -128,12 +141,6 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
         isSameStatusAndNotExpired ? currentConfidence + 1 : 1;
 
     final DateTime nowUtc = DateTime.now().toUtc();
-    final DateTime nextExpiryUtc = newStatus == SpotStatus.closed
-        ? nowUtc.add(const Duration(hours: 4))
-        : nowUtc.add(
-            const Duration(hours: AppConstants.spotStatusExpiryHours),
-          );
-
     final double? nextDistance =
         hasValidDistance ? geoResult.distanceMeters : _spot.distanceMeters;
 
@@ -142,7 +149,6 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
       confidenceScore: nextConfidence,
       activeAlert: _selectedAlert,
       lastVerifiedAt: nowUtc,
-      expiresAt: nextExpiryUtc,
       distanceMeters: nextDistance,
     );
 
@@ -155,7 +161,7 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
     try {
       serverError = await widget.onSpotUpdated?.call(updated, nowUtc);
     } catch (_) {
-      serverError = 'Server se sync nahi hua. Dobara try karo.';
+      serverError = lang.t('err.sync');
     }
     if (!mounted) return;
 
@@ -163,9 +169,13 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
       _isSubmitting = false;
       if (serverError == null) {
         _lastVoteAt = nowUtc;
+        final String statusName = lang.statusLabel(newStatus);
         _feedbackMessage = hasValidDistance
-            ? 'Status "${newStatus.label}" update ho gaya (${geoResult.distanceMeters.round()}m se verified).'
-            : 'Status "${newStatus.label}" update ho gaya.';
+            ? lang.t('det.updatedVerified', <String, String>{
+                's': statusName,
+                'd': '${geoResult.distanceMeters.round()}',
+              })
+            : lang.t('det.updated', <String, String>{'s': statusName});
         _isFeedbackError = false;
       } else {
         _feedbackMessage = serverError;
@@ -180,36 +190,86 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
     });
   }
 
-  String _formatDistanceText() {
-    final double? d = _spot.distanceMeters;
-    if (d == null || d.isNaN || d.isInfinite || d < 0) {
-      return 'Distance unknown';
+  Future<void> _confirmAndDelete() async {
+    if (_isSubmitting || !widget.isOwner) return;
+    final LangController lang = LangScope.read(context);
+
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: Text(lang.t('del.title')),
+        content: Text(lang.t('del.body')),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(lang.t('del.cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(lang.t('del.confirm')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _isSubmitting = true;
+      _feedbackMessage = null;
+      _isFeedbackError = false;
+    });
+
+    String? error;
+    try {
+      error = await widget.onDelete?.call();
+    } catch (_) {
+      error = lang.t('err.sync');
     }
-    if (d < 1000) {
-      return '${d.round()} m door';
+    if (!mounted) return;
+
+    if (error == null) {
+      Navigator.of(context).pop();
+      return;
     }
-    return '${(d / 1000).toStringAsFixed(1)} km door';
+    setState(() {
+      _isSubmitting = false;
+      _feedbackMessage = error;
+      _isFeedbackError = true;
+    });
   }
 
-  String _formatExpiryText() {
+  String _formatDistanceText(LangController lang) {
+    final double? d = _spot.distanceMeters;
+    if (d == null || d.isNaN || d.isInfinite || d < 0) {
+      return lang.t('dist.unknown');
+    }
+    if (d < 1000) {
+      return lang.t('dist.m', <String, String>{'n': '${d.round()}'});
+    }
+    return lang.t(
+      'dist.km',
+      <String, String>{'n': (d / 1000).toStringAsFixed(1)},
+    );
+  }
+
+  String _formatExpiryText(LangController lang) {
     final DateTime? exp = _spot.expiresAt;
-    if (exp == null) return 'Expiry set nahi hai';
+    if (exp == null) return lang.t('det.expiryNone');
     final Duration remaining = exp.toUtc().difference(DateTime.now().toUtc());
     if (remaining.isNegative || remaining.inMinutes <= 0) {
-      return 'Status expire ho chuka hai — naya check zaroori';
+      return lang.t('det.expired');
     }
     final int hrs = remaining.inHours;
     final int mins = remaining.inMinutes.remainder(60);
-    if (hrs > 0) {
-      return 'Agle ${hrs}h ${mins}m tak valid';
-    }
-    return 'Agle ${mins}m tak valid';
+    final String span = hrs > 0 ? '${hrs}h ${mins}m' : '${mins}m';
+    return lang.t('det.validFor', <String, String>{'t': span});
   }
 
   @override
   Widget build(BuildContext context) {
+    final LangController lang = LangScope.of(context);
     final SpotStatus effective = _spot.effectiveStatus;
-    final String? alertBadge = _spot.activeAlert.badgeLabel;
+    final String? alertBadge = lang.alertBadge(_spot.activeAlert);
 
     return Scaffold(
       appBar: AppBar(
@@ -240,7 +300,7 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            effective.label,
+                            lang.statusLabel(effective),
                             style: Theme.of(context)
                                 .textTheme
                                 .titleLarge
@@ -248,16 +308,24 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
                           ),
                         ),
                         Chip(
-                          label: Text('Confidence: ${_spot.confidenceScore}'),
+                          label: Text(
+                            lang.t('det.confidence', <String, String>{
+                              'n': '${_spot.confidenceScore}',
+                            }),
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 10),
-                    Text('Category: ${_spot.category.label}'),
+                    Text(lang.t('det.category', <String, String>{
+                      'v': lang.categoryLabel(_spot.category),
+                    })),
                     const SizedBox(height: 4),
-                    Text('Location: ${_formatDistanceText()}'),
+                    Text(lang.t('det.location', <String, String>{
+                      'v': _formatDistanceText(lang),
+                    })),
                     const SizedBox(height: 4),
-                    Text(_formatExpiryText()),
+                    Text(_formatExpiryText(lang)),
                     if (alertBadge != null) ...<Widget>[
                       const SizedBox(height: 10),
                       Chip(
@@ -272,79 +340,106 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
             ),
             const SizedBox(height: 20),
 
-            // Alert Tag Selector
-            Text(
-              'Crowd / Police Alert (Optional)',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: SpotAlert.values.map((SpotAlert alert) {
-                final String chipLabel = switch (alert) {
-                  SpotAlert.none => 'No Alert',
-                  SpotAlert.policeRound => 'Police Round',
-                  SpotAlert.heavyRush => 'Heavy Rush',
-                };
-                return ChoiceChip(
-                  label: Text(chipLabel),
-                  selected: _selectedAlert == alert,
-                  onSelected: _isSubmitting
-                      ? null
-                      : (bool selected) {
-                          if (!selected || !mounted) return;
-                          setState(() => _selectedAlert = alert);
-                        },
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 24),
-
-            // Live Status Update Buttons (200m Geofenced)
-            Text(
-              'Live Status Update (${AppConstants.maxVerificationRadiusMeters.round()}m ke andar hone par)',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 12),
-            if (_isSubmitting) ...<Widget>[
-              const Center(child: CircularProgressIndicator()),
-              const SizedBox(height: 12),
-            ],
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _isSubmitting
-                        ? null
-                        : () => _submitStatusUpdate(SpotStatus.open),
-                    icon: const Icon(Icons.check_circle),
-                    label: const Text('Khula Hai'),
-                  ),
+            if (!widget.isOwner)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: _isSubmitting
-                        ? null
-                        : () => _submitStatusUpdate(SpotStatus.closingSoon),
-                    icon: const Icon(Icons.schedule),
-                    label: const Text('Jald Band'),
-                  ),
+                child: Row(
+                  children: <Widget>[
+                    const Icon(Icons.info_outline, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(lang.t('det.ownerOnly'))),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _isSubmitting
-                    ? null
-                    : () => _submitStatusUpdate(SpotStatus.closed),
-                icon: const Icon(Icons.cancel),
-                label: const Text('Band Hai Mark Karein'),
+              )
+            else ...<Widget>[
+              // Alert Tag Selector
+              Text(
+                lang.t('det.alertTitle'),
+                style: Theme.of(context).textTheme.titleMedium,
               ),
-            ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: SpotAlert.values.map((SpotAlert alert) {
+                  return ChoiceChip(
+                    label: Text(lang.alertChip(alert)),
+                    selected: _selectedAlert == alert,
+                    onSelected: _isSubmitting
+                        ? null
+                        : (bool selected) {
+                            if (!selected || !mounted) return;
+                            setState(() => _selectedAlert = alert);
+                          },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 24),
+
+              // Live Status Update Buttons (200m Geofenced)
+              Text(
+                lang.t('det.liveTitle', <String, String>{
+                  'm': '${AppConstants.maxVerificationRadiusMeters.round()}',
+                }),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              if (_isSubmitting) ...<Widget>[
+                const Center(child: CircularProgressIndicator()),
+                const SizedBox(height: 12),
+              ],
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => _submitStatusUpdate(SpotStatus.open),
+                      icon: const Icon(Icons.check_circle),
+                      label: Text(lang.t('det.btnOpen')),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => _submitStatusUpdate(SpotStatus.closingSoon),
+                      icon: const Icon(Icons.schedule),
+                      label: Text(lang.t('det.btnClosingSoon')),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _isSubmitting
+                      ? null
+                      : () => _submitStatusUpdate(SpotStatus.closed),
+                  icon: const Icon(Icons.cancel),
+                  label: Text(lang.t('det.btnClosed')),
+                ),
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton.icon(
+                  onPressed: _isSubmitting ? null : _confirmAndDelete,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  icon: const Icon(Icons.delete_outline),
+                  label: Text(lang.t('det.btnDelete')),
+                ),
+              ),
+            ],
 
             if (_feedbackMessage != null) ...<Widget>[
               const SizedBox(height: 16),

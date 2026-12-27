@@ -10,12 +10,24 @@ class SupabaseSpotRepository implements SpotRepository {
   final SupabaseClient _db;
   RealtimeChannel? _channel;
 
+  /// spotId -> jis user ne banaya (server ke created_by se)
+  final Map<String, String?> _ownerBySpotId = <String, String?>{};
+
+  String? get currentUserId => _db.auth.currentUser?.id;
+
   Future<void> ensureSignedIn() async {
     if (_db.auth.currentSession != null) return;
     final AuthResponse res = await _db.auth.signInAnonymously();
     if (res.user == null) {
-      throw Exception('Anonymous login ne user nahi diya');
+      throw Exception('Anonymous login did not return a user');
     }
+  }
+
+  @override
+  bool isOwner(String spotId) {
+    final String? owner = _ownerBySpotId[spotId];
+    final String? me = currentUserId;
+    return owner != null && me != null && owner == me;
   }
 
   @override
@@ -24,12 +36,18 @@ class SupabaseSpotRepository implements SpotRepository {
       final dynamic rows = await _db
           .from('spots')
           .select()
+          .gt('expires_at', DateTime.now().toUtc().toIso8601String())
           .order('created_at', ascending: false)
           .limit(500);
-      return (rows as List).map((dynamic e) {
+      final List<SpotModel> spots = <SpotModel>[];
+      _ownerBySpotId.clear();
+      for (final dynamic e in rows as List) {
         final Map<String, dynamic> m = Map<String, dynamic>.from(e as Map);
-        return SpotModel.fromMap(id: m['id'].toString(), data: m);
-      }).toList();
+        final String id = m['id'].toString();
+        _ownerBySpotId[id] = m['created_by']?.toString();
+        spots.add(SpotModel.fromMap(id: id, data: m));
+      }
+      return spots;
     } catch (e) {
       debugPrint('FETCH SPOTS ERROR: $e');
       rethrow;
@@ -67,7 +85,7 @@ class SupabaseSpotRepository implements SpotRepository {
     try {
       await ensureSignedIn();
       final DateTime expiry =
-          updatedSpot.expiresAt ?? votedAtUtc.add(const Duration(hours: 2));
+          updatedSpot.expiresAt ?? votedAtUtc.add(const Duration(hours: 1));
       await _db.rpc('update_spot_status', params: <String, dynamic>{
         'p_spot_id': updatedSpot.id,
         'p_status': updatedSpot.currentStatus.toFirestoreValue(),
@@ -77,6 +95,19 @@ class SupabaseSpotRepository implements SpotRepository {
       });
     } catch (e) {
       debugPrint('UPDATE STATUS ERROR: $e');
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> deleteSpot({required String spotId}) async {
+    try {
+      await ensureSignedIn();
+      await _db.rpc('delete_spot', params: <String, dynamic>{
+        'p_spot_id': spotId,
+      });
+    } catch (e) {
+      debugPrint('DELETE SPOT ERROR: $e');
       rethrow;
     }
   }

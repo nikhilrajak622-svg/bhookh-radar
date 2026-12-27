@@ -56,6 +56,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
       GlobalKey<ScaffoldMessengerState>();
 
   Timer? _refreshTimer;
+  Timer? _pruneTimer;
   String? _startupMessage;
   bool _isBootstrapped = false;
 
@@ -67,7 +68,6 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
 
   Future<void> _bootstrap() async {
     try {
-      await _lang.load();
       await _authController.initialize();
       await _activityTracker.loadFromStorage();
     } catch (_) {
@@ -95,6 +95,11 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
       const Duration(minutes: 1),
       (_) => _controller.refreshFromServer(),
     );
+    // Expire hue spots khule hue app mein bhi khud gayab ho jayein
+    _pruneTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _controller.pruneExpired(),
+    );
 
     if (!mounted) return;
     setState(() {
@@ -109,6 +114,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _pruneTimer?.cancel();
     _spotRepository.stopListening();
     _controller.dispose();
     _authController.dispose();
@@ -160,6 +166,17 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
                   _controller.findSpotById(spot.id) ?? spot;
               return SpotDetailScreen(
                 spot: latestSpot,
+                isOwner: _controller.isOwner(latestSpot.id),
+                onDelete: () async {
+                  final bool ok = await _controller
+                      .deleteSpot(latestSpot.id)
+                      .catchError((_) => false);
+                  if (ok) {
+                    _showMessage(_lang.t('del.done'));
+                    return null;
+                  }
+                  return _controller.lastError ?? _lang.t('err.sync');
+                },
                 lastVoteAtForThisSpot: _controller.lastVoteAtForSpot(spot.id),
                 onSpotUpdated: (SpotModel updatedSpot, DateTime votedAt) async {
                   final bool ok = await _controller

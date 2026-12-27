@@ -221,23 +221,6 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
       appBar: AppBar(
         title: const Text('Bhookh Radar'),
         actions: <Widget>[
-          PopupMenuButton<AppLang>(
-            icon: const Icon(Icons.translate),
-            tooltip: lang.t('map.language'),
-            onSelected: (AppLang value) => lang.setLang(value),
-            itemBuilder: (BuildContext context) => <PopupMenuEntry<AppLang>>[
-              CheckedPopupMenuItem<AppLang>(
-                value: AppLang.english,
-                checked: lang.current == AppLang.english,
-                child: const Text('English'),
-              ),
-              CheckedPopupMenuItem<AppLang>(
-                value: AppLang.hinglish,
-                checked: lang.current == AppLang.hinglish,
-                child: const Text('Hinglish'),
-              ),
-            ],
-          ),
           PopupMenuButton<double>(
             initialValue: _selectedRadiusKm,
             tooltip: lang.t('map.radarRadius'),

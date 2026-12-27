@@ -14,6 +14,12 @@ abstract class SpotRepository {
     required DateTime votedAtUtc,
     required String userHash,
   });
+
+  /// Sirf spot banane wala hi delete kar sakta hai (server bhi yahi check karta hai).
+  Future<void> deleteSpot({required String spotId});
+
+  /// Kya ye spot is device ke user ne banaya hai?
+  bool isOwner(String spotId);
 }
 
 /// Default local in-memory repository for fast MVP testing without backend setup.
@@ -54,4 +60,12 @@ class InMemorySpotRepository implements SpotRepository {
       _storage[index] = updatedSpot;
     }
   }
+
+  @override
+  Future<void> deleteSpot({required String spotId}) async {
+    _storage.removeWhere((SpotModel s) => s.id == spotId);
+  }
+
+  @override
+  bool isOwner(String spotId) => true;
 }
