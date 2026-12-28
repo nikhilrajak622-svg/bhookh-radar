@@ -46,3 +46,11 @@ bool isOpenNowSpot(SpotModel spot) {
 bool isLateNightCategory(SpotModel spot) =>
     spot.category == SpotCategory.chaiSnacks ||
     spot.category == SpotCategory.paratha;
+
+/// Har category ka icon (pin aur list mein).
+IconData categoryIcon(SpotCategory category) => switch (category) {
+      SpotCategory.chaiSnacks => Icons.local_cafe,
+      SpotCategory.paratha => Icons.restaurant,
+      SpotCategory.fullMeal => Icons.dinner_dining,
+      SpotCategory.medicalOrPaan => Icons.local_pharmacy,
+    };

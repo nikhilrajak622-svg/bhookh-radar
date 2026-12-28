@@ -12,10 +12,14 @@ import 'models/spot_model.dart';
 import 'models/spot_report.dart';
 import 'repositories/auth_repository.dart';
 import 'screens/add_spot_screen.dart';
+import 'screens/home_shell.dart';
 import 'screens/map_radar_screen.dart';
+import 'screens/profile_screen.dart';
 import 'screens/spot_detail_screen.dart';
+import 'services/supabase_auth_service.dart';
 import 'services/supabase_spot_repository.dart';
 import 'services/user_activity_tracker.dart';
+import 'ui/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +49,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
   );
   final UserActivityTracker _activityTracker = UserActivityTracker();
   final SupabaseSpotRepository _spotRepository = SupabaseSpotRepository();
+  final SupabaseAuthService _auth = SupabaseAuthService();
   late final BhookhRadarController _controller = BhookhRadarController(
     repository: _spotRepository,
     initialSpots: const <SpotModel>[],
@@ -64,7 +69,14 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
   @override
   void initState() {
     super.initState();
+    _auth.addListener(_onAuthChanged);
     _bootstrap();
+  }
+
+  /// Login badalne par (Google ya sign out) spots dobara lo, taaki "mera spot" sahi dikhe.
+  void _onAuthChanged() {
+    if (!_isBootstrapped) return;
+    _controller.refreshFromServer();
   }
 
   Future<void> _bootstrap() async {
@@ -114,6 +126,8 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
 
   @override
   void dispose() {
+    _auth.removeListener(_onAuthChanged);
+    _auth.dispose();
     _refreshTimer?.cancel();
     _pruneTimer?.cancel();
     _spotRepository.stopListening();
@@ -212,10 +226,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
         scaffoldMessengerKey: _messengerKey,
         title: 'Bhookh Radar',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepOrange),
-          useMaterial3: true,
-        ),
+        theme: buildAppTheme(),
         home: !_isBootstrapped
             ? const Scaffold(
                 body: Center(
@@ -228,11 +239,14 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
                   _authController,
                 ]),
                 builder: (BuildContext context, _) {
-                  return MapRadarScreen(
-                    initialSpots: _controller.spots,
+                  return HomeShell(
                     onAddSpotTap: _openAddSpot,
-                    onSpotSelected: _openSpotDetail,
-                    tileProvider: widget.mapTileProvider,
+                    explore: MapRadarScreen(
+                      initialSpots: _controller.spots,
+                      onSpotSelected: _openSpotDetail,
+                      tileProvider: widget.mapTileProvider,
+                    ),
+                    profile: ProfileScreen(auth: _auth),
                   );
                 },
               ),

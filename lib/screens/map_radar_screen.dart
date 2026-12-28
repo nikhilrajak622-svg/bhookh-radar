@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart' hide DistanceCalculator;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/constants/app_constants.dart';
 import '../core/i18n/lang_controller.dart';
@@ -9,17 +10,20 @@ import '../core/spot_visuals.dart';
 import '../core/utils/distance_calculator.dart';
 import '../models/spot_model.dart';
 import '../services/location_service.dart';
+import '../ui/glass.dart';
+import '../ui/ui_tokens.dart';
+import '../widgets/selected_spot_card.dart';
+import '../widgets/spot_pin.dart';
+import '../widgets/spot_tile.dart';
 
 class MapRadarScreen extends StatefulWidget {
   final List<SpotModel>? initialSpots;
-  final VoidCallback? onAddSpotTap;
   final void Function(SpotModel spot)? onSpotSelected;
   final TileProvider? tileProvider;
 
   const MapRadarScreen({
     super.key,
     this.initialSpots,
-    this.onAddSpotTap,
     this.onSpotSelected,
     this.tileProvider,
   });
@@ -50,7 +54,7 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
   void initState() {
     super.initState();
     _allSpots = _computeSortedSpots(
-      widget.initialSpots ?? _sampleSpots(),
+      widget.initialSpots ?? const <SpotModel>[],
       _currentCenter,
     );
     _refreshLocationAndSpots();
@@ -154,6 +158,30 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
     });
   }
 
+  void _selectSpot(SpotModel spot) {
+    if (!mounted) return;
+    setState(() => _activeSpot = spot);
+    _safeMoveMap(LatLng(spot.latitude, spot.longitude), 15.5);
+  }
+
+  Future<void> _openRoute(SpotModel spot) async {
+    final LangController lang = LangScope.read(context);
+    final Uri uri = Uri.parse(
+      'https://www.google.com/maps/dir/?api=1&destination=${spot.latitude},${spot.longitude}',
+    );
+    bool opened = false;
+    try {
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(lang.t('map.routeError'))),
+      );
+    }
+  }
+
   List<SpotModel> get _nearbySpots {
     final double maxMeters = _selectedRadiusKm * 1000.0;
     return _allSpots.where((SpotModel spot) {
@@ -191,45 +219,121 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
     return lang.t('time.hourAgo', <String, String>{'n': '${diff.inHours}'});
   }
 
-  static List<SpotModel> _sampleSpots() {
-    final DateTime now = DateTime.now().toUtc();
-    return <SpotModel>[
-      SpotModel(
-        id: 'spot_1',
-        name: 'Station Road Chai & Maggi',
-        category: SpotCategory.chaiSnacks,
-        latitude: 27.4750,
-        longitude: 94.9145,
-        currentStatus: SpotStatus.open,
-        confidenceScore: 3,
-        activeAlert: SpotAlert.none,
-        lastVerifiedAt: now.subtract(const Duration(minutes: 12)),
-        expiresAt: now.add(const Duration(hours: 1, minutes: 48)),
-      ),
-      SpotModel(
-        id: 'spot_2',
-        name: 'Highway Dhaba & Paratha Point',
-        category: SpotCategory.paratha,
-        latitude: 27.4695,
-        longitude: 94.9080,
-        currentStatus: SpotStatus.closingSoon,
-        confidenceScore: 2,
-        activeAlert: SpotAlert.policeRound,
-        lastVerifiedAt: now.subtract(const Duration(minutes: 25)),
-        expiresAt: now.add(const Duration(hours: 1, minutes: 35)),
-      ),
-    ];
+  String _infoLine(SpotModel spot, LangController lang) {
+    final String? alert = lang.alertBadge(spot.activeAlert);
+    return '${_formatDistance(spot.distanceMeters, lang)} • ${_formatLastVerified(spot.lastVerifiedAt, lang)}'
+        '${alert != null ? ' • $alert' : ''}';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final LangController lang = LangScope.of(context);
-    final List<SpotModel> visibleSpots = _nearbySpots;
+  Widget _buildMap(List<SpotModel> visible) {
+    return FlutterMap(
+      mapController: _mapController,
+      options: MapOptions(
+        initialCenter: _currentCenter,
+        initialZoom: 14.0,
+        onTap: (_, __) {
+          if (!mounted) return;
+          setState(() => _activeSpot = null);
+        },
+      ),
+      children: <Widget>[
+        TileLayer(
+          urlTemplate:
+              'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+          userAgentPackageName: 'com.bhookhradar.app',
+          tileProvider: widget.tileProvider,
+        ),
+        if (_hasUserFix)
+          CircleLayer(
+            circles: <CircleMarker>[
+              CircleMarker(
+                point: _currentCenter,
+                radius: _selectedRadiusKm * 1000,
+                useRadiusInMeter: true,
+                color: Ui.accent.withValues(alpha: 0.12),
+                borderColor: Ui.brandGreen.withValues(alpha: 0.5),
+                borderStrokeWidth: 1.5,
+              ),
+            ],
+          ),
+        MarkerLayer(
+          markers: <Marker>[
+            if (_hasUserFix)
+              Marker(
+                point: _currentCenter,
+                width: 28,
+                height: 28,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.blueAccent,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 3),
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(
+                        color: Colors.blueAccent.withValues(alpha: 0.4),
+                        blurRadius: 10,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ...visible.map((SpotModel spot) {
+              final bool isSelected = _activeSpot?.id == spot.id;
+              final double box = isSelected ? 56 : 46;
+              return Marker(
+                point: LatLng(spot.latitude, spot.longitude),
+                width: box,
+                height: box,
+                child: GestureDetector(
+                  onTap: () => _selectSpot(spot),
+                  child: SpotPin(spot: spot, selected: isSelected),
+                ),
+              );
+            }),
+          ],
+        ),
+      ],
+    );
+  }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Bhookh Radar'),
-        actions: <Widget>[
+  Widget _buildHeader(LangController lang, int count) {
+    return Glass(
+      radius: 30,
+      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 40,
+            height: 40,
+            decoration: const BoxDecoration(
+              color: Ui.accent,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.radar, color: Ui.ink),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text(
+                  'Bhookh Radar',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+                Text(
+                  lang.t('map.nearby', <String, String>{
+                    'n': '$count',
+                    'km': _selectedRadiusKm.toStringAsFixed(0),
+                  }),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
           PopupMenuButton<double>(
             initialValue: _selectedRadiusKm,
             tooltip: lang.t('map.radarRadius'),
@@ -249,188 +353,257 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
               PopupMenuItem<double>(value: 5.0, child: Text('5 km radius')),
               PopupMenuItem<double>(value: 10.0, child: Text('10 km radius')),
             ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Center(
-                child: Text(
-                  '${_selectedRadiusKm.toStringAsFixed(0)} km',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    '${_selectedRadiusKm.toStringAsFixed(0)} km',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const Icon(Icons.expand_more, size: 18),
+                ],
               ),
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.my_location),
             tooltip: lang.t('map.refreshLocation'),
+            color: Colors.white,
             onPressed: _isLoading ? null : _refreshLocationAndSpots,
+            icon: const Icon(Icons.my_location),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: widget.onAddSpotTap,
-        icon: const Icon(Icons.add_location_alt),
-        label: Text(lang.t('map.addSpot')),
-      ),
-      body: Column(
-        children: <Widget>[
-          if (_locationFailed)
-            MaterialBanner(
-              content: Text(_locationFailMessage ?? lang.t('map.gpsFallback')),
-              leading: const Icon(Icons.info_outline),
-              actions: <Widget>[
-                TextButton(
-                  onPressed: _refreshLocationAndSpots,
-                  child: Text(lang.t('map.retry')),
+    );
+  }
+
+  Widget _buildSheet(List<SpotModel> visible, LangController lang) {
+    final bool filtered = _openNowOnly || _lateNightOnly;
+    return DraggableScrollableSheet(
+      initialChildSize: 0.32,
+      minChildSize: 0.14,
+      maxChildSize: 0.85,
+      snap: true,
+      builder: (BuildContext context, ScrollController controller) {
+        return Glass(
+          radius: 28,
+          padding: EdgeInsets.zero,
+          child: ListView(
+            controller: controller,
+            padding: const EdgeInsets.only(bottom: 16),
+            children: <Widget>[
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(top: 10, bottom: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white38,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ],
-            ),
-          if (_isLoading) const LinearProgressIndicator(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-            child: Row(
-              children: <Widget>[
-                FilterChip(
-                  label: Text(lang.t('map.filterOpenNow')),
-                  selected: _openNowOnly,
-                  onSelected: (bool value) {
-                    if (!mounted) return;
-                    setState(() => _openNowOnly = value);
-                  },
-                ),
-                const SizedBox(width: 8),
-                FilterChip(
-                  label: Text(lang.t('map.filterLateNight')),
-                  selected: _lateNightOnly,
-                  onSelected: (bool value) {
-                    if (!mounted) return;
-                    setState(() => _lateNightOnly = value);
-                  },
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            flex: 5,
-            child: FlutterMap(
-              mapController: _mapController,
-              options: MapOptions(
-                initialCenter: _currentCenter,
-                initialZoom: 14.0,
-                onTap: (_, __) {
-                  if (!mounted) return;
-                  setState(() => _activeSpot = null);
-                },
               ),
-              children: <Widget>[
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.bhookhradar.app',
-                  tileProvider: widget.tileProvider,
-                ),
-                MarkerLayer(
-                  markers: <Marker>[
-                    if (_hasUserFix)
-                      Marker(
-                        point: _currentCenter,
-                        width: 36,
-                        height: 36,
-                        child: const Icon(
-                          Icons.radio_button_checked,
-                          color: Colors.blueAccent,
-                          size: 28,
-                        ),
-                      ),
-                    ...visibleSpots.map((SpotModel spot) {
-                      final bool isSelected = _activeSpot?.id == spot.id;
-                      return Marker(
-                        point: LatLng(spot.latitude, spot.longitude),
-                        width: isSelected ? 48 : 40,
-                        height: isSelected ? 48 : 40,
-                        child: GestureDetector(
-                          onTap: () {
-                            if (!mounted) return;
-                            setState(() => _activeSpot = spot);
-                          },
-                          child: Icon(
-                            Icons.location_on,
-                            color: spotColor(spot),
-                            size: isSelected ? 44 : 36,
-                          ),
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            flex: 5,
-            child: visibleSpots.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
                       child: Text(
-                        (_openNowOnly || _lateNightOnly)
-                            ? lang.t('map.emptyFiltered')
-                            : lang.t(
-                                'map.empty',
-                                <String, String>{
-                                  'km': _selectedRadiusKm.toStringAsFixed(0),
-                                },
-                              ),
-                        textAlign: TextAlign.center,
+                        lang.t('sheet.title'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 17,
+                        ),
                       ),
                     ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.only(bottom: 84),
-                    itemCount: visibleSpots.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (BuildContext context, int index) {
-                      final SpotModel spot = visibleSpots[index];
-                      final bool isHighlighted = _activeSpot?.id == spot.id;
-                      final String? alertText =
-                          lang.alertBadge(spot.activeAlert);
-
-                      return ListTile(
-                        selected: isHighlighted,
-                        leading: CircleAvatar(
-                          backgroundColor: spotColor(spot),
-                          child: const Icon(
-                            Icons.fastfood,
-                            color: Colors.white,
-                            size: 18,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Ui.accent,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${visible.length}',
+                        style: const TextStyle(
+                          color: Ui.ink,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (visible.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    filtered
+                        ? lang.t('map.emptyFiltered')
+                        : lang.t(
+                            'map.empty',
+                            <String, String>{
+                              'km': _selectedRadiusKm.toStringAsFixed(0),
+                            },
                           ),
-                        ),
-                        title: Text(
-                          spot.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          '${lang.statusLabel(spot.effectiveStatus)} • ${_formatDistance(spot.distanceMeters, lang)} • ${_formatLastVerified(spot.lastVerifiedAt, lang)}'
-                          '${alertText != null ? ' • $alertText' : ''}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () {
-                          if (!mounted) return;
-                          setState(() => _activeSpot = spot);
-                          _safeMoveMap(
-                            LatLng(spot.latitude, spot.longitude),
-                            15.5,
-                          );
-                          widget.onSpotSelected?.call(spot);
-                        },
-                      );
-                    },
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white70),
                   ),
+                )
+              else
+                ...visible.map((SpotModel spot) {
+                  return SpotTile(
+                    spot: spot,
+                    selected: _activeSpot?.id == spot.id,
+                    subtitle:
+                        '${lang.statusLabel(spot.effectiveStatus)} • ${_infoLine(spot, lang)}',
+                    onTap: () => _selectSpot(spot),
+                  );
+                }),
+            ],
           ),
-        ],
-      ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final LangController lang = LangScope.of(context);
+    final List<SpotModel> visible = _nearbySpots;
+    final double inset = shellInset(context);
+    final SpotModel? active = _activeSpot;
+
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(child: _buildMap(visible)),
+        Positioned(
+          left: 12,
+          right: 12,
+          top: 0,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _buildHeader(lang, visible.length),
+                  if (_isLoading)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: const LinearProgressIndicator(
+                          minHeight: 3,
+                          color: Ui.accent,
+                          backgroundColor: Colors.white24,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: <Widget>[
+                        GlassChip(
+                          label: lang.t('map.filterOpenNow'),
+                          icon: Icons.bolt,
+                          selected: _openNowOnly,
+                          onTap: () {
+                            if (!mounted) return;
+                            setState(() => _openNowOnly = !_openNowOnly);
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        GlassChip(
+                          label: lang.t('map.filterLateNight'),
+                          icon: Icons.nightlight_round,
+                          selected: _lateNightOnly,
+                          onTap: () {
+                            if (!mounted) return;
+                            setState(() => _lateNightOnly = !_lateNightOnly);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_locationFailed) ...<Widget>[
+                    const SizedBox(height: 8),
+                    Glass(
+                      radius: 18,
+                      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                      child: Row(
+                        children: <Widget>[
+                          const Icon(Icons.info_outline, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _locationFailMessage ?? lang.t('map.gpsFallback'),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _refreshLocationAndSpots,
+                            style: TextButton.styleFrom(
+                              foregroundColor: Ui.accent,
+                            ),
+                            child: Text(lang.t('map.retry')),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6, top: 4),
+                    child: Text(
+                      lang.t('map.attribution'),
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Colors.black.withValues(alpha: 0.55),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (active == null)
+          Positioned.fill(
+            bottom: inset,
+            child: _buildSheet(visible, lang),
+          ),
+        if (active != null)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: inset,
+            child: SelectedSpotCard(
+              spot: active,
+              categoryLabel: lang.categoryLabel(active.category),
+              statusLabel: lang.statusLabel(active.effectiveStatus),
+              infoLine: _infoLine(active, lang),
+              detailsLabel: lang.t('spot.details'),
+              routeLabel: lang.t('spot.route'),
+              onClose: () {
+                if (!mounted) return;
+                setState(() => _activeSpot = null);
+              },
+              onDetails: () => widget.onSpotSelected?.call(active),
+              onRoute: () => _openRoute(active),
+            ),
+          ),
+      ],
     );
   }
 }
