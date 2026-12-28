@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/spot_model.dart';
+import '../models/spot_report.dart';
 import 'spot_repository.dart';
 
 class SupabaseSpotRepository implements SpotRepository {
@@ -45,6 +46,14 @@ class SupabaseSpotRepository implements SpotRepository {
         final Map<String, dynamic> m = Map<String, dynamic>.from(e as Map);
         final String id = m['id'].toString();
         _ownerBySpotId[id] = m['created_by']?.toString();
+
+        // Heavy rush jaise alert 30 minute baad khud hat jaate hain
+        final DateTime? alertUntil =
+            DateTime.tryParse(m['alert_until']?.toString() ?? '');
+        if (alertUntil != null && alertUntil.isBefore(DateTime.now().toUtc())) {
+          m['active_alert'] = 'none';
+        }
+
         spots.add(SpotModel.fromMap(id: id, data: m));
       }
       return spots;
@@ -108,6 +117,27 @@ class SupabaseSpotRepository implements SpotRepository {
       });
     } catch (e) {
       debugPrint('DELETE SPOT ERROR: $e');
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> reportSpot({
+    required String spotId,
+    required SpotReportKind kind,
+    required double lat,
+    required double lng,
+  }) async {
+    try {
+      await ensureSignedIn();
+      await _db.rpc('report_spot', params: <String, dynamic>{
+        'p_spot_id': spotId,
+        'p_kind': kind.wireValue,
+        'p_lat': lat,
+        'p_lng': lng,
+      });
+    } catch (e) {
+      debugPrint('REPORT SPOT ERROR: $e');
       rethrow;
     }
   }

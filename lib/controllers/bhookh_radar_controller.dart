@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../core/i18n/lang_controller.dart';
 import '../models/spot_model.dart';
+import '../models/spot_report.dart';
 import '../services/spot_repository.dart';
 import '../services/user_activity_tracker.dart';
 import 'auth_controller.dart';
@@ -125,6 +126,7 @@ class BhookhRadarController extends ChangeNotifier {
     if (text.contains('login required')) return _t('err.loginRequired');
     if (text.contains('not owner')) return _t('err.notOwner');
     if (text.contains('expired')) return _t('err.expired');
+    if (text.contains('too far')) return _t('err.tooFar');
     return _t('err.sync');
   }
 
@@ -244,6 +246,30 @@ class BhookhRadarController extends ChangeNotifier {
     } catch (_) {
       // Local record fail ho to bhi vote ho chuka hai
     }
+    await refreshFromServer();
+    return true;
+  }
+
+  /// Quick report (Open now / Closed / Crowded). Spot ke paas hona zaroori hai.
+  Future<bool> reportSpot(
+    String spotId,
+    SpotReportKind kind,
+    double lat,
+    double lng,
+  ) async {
+    try {
+      await _repository.reportSpot(
+        spotId: spotId,
+        kind: kind,
+        lat: lat,
+        lng: lng,
+      );
+    } catch (e) {
+      _lastError = _friendlyError(e);
+      notifyListeners();
+      return false;
+    }
+    _lastError = null;
     await refreshFromServer();
     return true;
   }

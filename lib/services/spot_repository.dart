@@ -1,4 +1,5 @@
 import '../models/spot_model.dart';
+import '../models/spot_report.dart';
 
 abstract class SpotRepository {
   Future<List<SpotModel>> fetchSpots();
@@ -17,6 +18,14 @@ abstract class SpotRepository {
 
   /// Sirf spot banane wala hi delete kar sakta hai (server bhi yahi check karta hai).
   Future<void> deleteSpot({required String spotId});
+
+  /// Paas wala koi bhi user quick report bhej sakta hai (server doori bhi check karta hai).
+  Future<void> reportSpot({
+    required String spotId,
+    required SpotReportKind kind,
+    required double lat,
+    required double lng,
+  });
 
   /// Kya ye spot is device ke user ne banaya hai?
   bool isOwner(String spotId);
@@ -64,6 +73,16 @@ class InMemorySpotRepository implements SpotRepository {
   @override
   Future<void> deleteSpot({required String spotId}) async {
     _storage.removeWhere((SpotModel s) => s.id == spotId);
+  }
+
+  @override
+  Future<void> reportSpot({
+    required String spotId,
+    required SpotReportKind kind,
+    required double lat,
+    required double lng,
+  }) async {
+    // Local test repository mein reports ka koi asar nahi
   }
 
   @override

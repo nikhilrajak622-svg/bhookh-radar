@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart' hide DistanceCalculator;
 
 import '../core/constants/app_constants.dart';
 import '../core/i18n/lang_controller.dart';
+import '../core/spot_visuals.dart';
 import '../core/utils/distance_calculator.dart';
 import '../models/spot_model.dart';
 import '../services/location_service.dart';
@@ -40,6 +41,8 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
   bool _locationFailed = false;
   String? _locationFailMessage;
   double _selectedRadiusKm = AppConstants.defaultRadarRadiusKm;
+  bool _openNowOnly = false;
+  bool _lateNightOnly = false;
   SpotModel? _activeSpot;
   List<SpotModel> _allSpots = <SpotModel>[];
 
@@ -155,7 +158,13 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
     final double maxMeters = _selectedRadiusKm * 1000.0;
     return _allSpots.where((SpotModel spot) {
       final double d = spot.distanceMeters ?? 0.0;
-      return d <= maxMeters;
+      if (d > maxMeters) return false;
+      if (_openNowOnly && !isOpenNowSpot(spot)) return false;
+      if (_lateNightOnly &&
+          !(isOpenNowSpot(spot) && isLateNightCategory(spot))) {
+        return false;
+      }
+      return true;
     }).toList();
   }
 
@@ -276,6 +285,30 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
               ],
             ),
           if (_isLoading) const LinearProgressIndicator(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            child: Row(
+              children: <Widget>[
+                FilterChip(
+                  label: Text(lang.t('map.filterOpenNow')),
+                  selected: _openNowOnly,
+                  onSelected: (bool value) {
+                    if (!mounted) return;
+                    setState(() => _openNowOnly = value);
+                  },
+                ),
+                const SizedBox(width: 8),
+                FilterChip(
+                  label: Text(lang.t('map.filterLateNight')),
+                  selected: _lateNightOnly,
+                  onSelected: (bool value) {
+                    if (!mounted) return;
+                    setState(() => _lateNightOnly = value);
+                  },
+                ),
+              ],
+            ),
+          ),
           Expanded(
             flex: 5,
             child: FlutterMap(
@@ -320,7 +353,7 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
                           },
                           child: Icon(
                             Icons.location_on,
-                            color: spot.statusColor,
+                            color: spotColor(spot),
                             size: isSelected ? 44 : 36,
                           ),
                         ),
@@ -338,12 +371,14 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        lang.t(
-                          'map.empty',
-                          <String, String>{
-                            'km': _selectedRadiusKm.toStringAsFixed(0),
-                          },
-                        ),
+                        (_openNowOnly || _lateNightOnly)
+                            ? lang.t('map.emptyFiltered')
+                            : lang.t(
+                                'map.empty',
+                                <String, String>{
+                                  'km': _selectedRadiusKm.toStringAsFixed(0),
+                                },
+                              ),
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -361,7 +396,7 @@ class _MapRadarScreenState extends State<MapRadarScreen> {
                       return ListTile(
                         selected: isHighlighted,
                         leading: CircleAvatar(
-                          backgroundColor: spot.statusColor,
+                          backgroundColor: spotColor(spot),
                           child: const Icon(
                             Icons.fastfood,
                             color: Colors.white,

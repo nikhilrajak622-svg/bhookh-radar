@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../core/constants/app_constants.dart';
 import '../core/i18n/lang_controller.dart';
 import '../core/security/privacy_guard.dart';
+import '../core/spot_visuals.dart';
+import '../core/utils/distance_calculator.dart';
 import '../models/spot_model.dart';
+import '../models/spot_report.dart';
 import '../services/location_service.dart';
 
 class SpotDetailScreen extends StatefulWidget {
@@ -20,6 +24,10 @@ class SpotDetailScreen extends StatefulWidget {
   /// Delete ka jawab: null = ho gaya, warna error ka message.
   final Future<String?> Function()? onDelete;
 
+  /// Quick report ka jawab: null = bhej diya, warna error ka message.
+  final Future<String?> Function(SpotReportKind kind, double lat, double lng)?
+      onReport;
+
   const SpotDetailScreen({
     super.key,
     required this.spot,
@@ -27,6 +35,7 @@ class SpotDetailScreen extends StatefulWidget {
     this.isOwner = false,
     this.onSpotUpdated,
     this.onDelete,
+    this.onReport,
   });
 
   @override
@@ -190,6 +199,92 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
     });
   }
 
+  String _formatVerified(LangController lang) {
+    final DateTime? v = _spot.lastVerifiedAt;
+    if (v == null) return lang.t('time.unverified');
+    final Duration diff = DateTime.now().difference(v.toLocal());
+    if (diff.isNegative || diff.inMinutes < 1) return lang.t('time.justNow');
+    if (diff.inMinutes < 60) {
+      return lang.t('time.minAgo', <String, String>{'n': '${diff.inMinutes}'});
+    }
+    return lang.t('time.hourAgo', <String, String>{'n': '${diff.inHours}'});
+  }
+
+  Future<void> _submitReport(SpotReportKind kind) async {
+    if (_isSubmitting || widget.isOwner) return;
+    final LangController lang = LangScope.read(context);
+
+    setState(() {
+      _isSubmitting = true;
+      _feedbackMessage = null;
+      _isFeedbackError = false;
+    });
+
+    final LocationResult loc = await _locationService.getCurrentLocation();
+    if (!mounted) return;
+
+    final Position? pos = loc.position;
+    if (!loc.isSuccess || pos == null) {
+      setState(() {
+        _isSubmitting = false;
+        _feedbackMessage = loc.message ?? lang.t('add.gpsError');
+        _isFeedbackError = true;
+      });
+      return;
+    }
+
+    final double meters = DistanceCalculator.calculateMeters(
+      startLat: pos.latitude,
+      startLng: pos.longitude,
+      endLat: _spot.latitude,
+      endLng: _spot.longitude,
+    );
+    if (meters.isNaN || meters.isInfinite) {
+      setState(() {
+        _isSubmitting = false;
+        _feedbackMessage = lang.t('add.gpsError');
+        _isFeedbackError = true;
+      });
+      return;
+    }
+    if (meters > AppConstants.maxVerificationRadiusMeters) {
+      setState(() {
+        _isSubmitting = false;
+        _feedbackMessage = lang.t('det.farAway', <String, String>{
+          'd': '${meters.round()}',
+          'm': '${AppConstants.maxVerificationRadiusMeters.round()}',
+        });
+        _isFeedbackError = true;
+      });
+      return;
+    }
+
+    String? error;
+    try {
+      error = await widget.onReport?.call(kind, pos.latitude, pos.longitude);
+    } catch (_) {
+      error = lang.t('err.sync');
+    }
+    if (!mounted) return;
+
+    setState(() {
+      _isSubmitting = false;
+      if (error == null) {
+        _feedbackMessage = lang.t('det.reportThanks');
+        _isFeedbackError = false;
+      } else {
+        _feedbackMessage = error;
+        _isFeedbackError = true;
+      }
+    });
+
+    // Server ki naya state screen par laao
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isSubmitting) return;
+      setState(() => _spot = widget.spot);
+    });
+  }
+
   Future<void> _confirmAndDelete() async {
     if (_isSubmitting || !widget.isOwner) return;
     final LangController lang = LangScope.read(context);
@@ -295,7 +390,7 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
                       children: <Widget>[
                         CircleAvatar(
                           radius: 10,
-                          backgroundColor: _spot.statusColor,
+                          backgroundColor: spotColor(_spot),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -325,6 +420,19 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
                       'v': _formatDistanceText(lang),
                     })),
                     const SizedBox(height: 4),
+                    Row(
+                      children: <Widget>[
+                        CircleAvatar(
+                          radius: 5,
+                          backgroundColor: spotColor(_spot),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(lang.t('det.verified', <String, String>{
+                          't': _formatVerified(lang),
+                        })),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
                     Text(_formatExpiryText(lang)),
                     if (alertBadge != null) ...<Widget>[
                       const SizedBox(height: 10),
@@ -340,23 +448,54 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
             ),
             const SizedBox(height: 20),
 
-            if (!widget.isOwner)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                ),
-                child: Row(
-                  children: <Widget>[
-                    const Icon(Icons.info_outline, size: 20),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(lang.t('det.ownerOnly'))),
-                  ],
-                ),
-              )
-            else ...<Widget>[
+            if (!widget.isOwner) ...<Widget>[
+              Text(
+                lang.t('det.reportTitle', <String, String>{
+                  'm': '${AppConstants.maxVerificationRadiusMeters.round()}',
+                }),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              if (_isSubmitting) ...<Widget>[
+                const Center(child: CircularProgressIndicator()),
+                const SizedBox(height: 12),
+              ],
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => _submitReport(SpotReportKind.open),
+                      child: Text(lang.t('rep.open')),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonal(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => _submitReport(SpotReportKind.closed),
+                      child: Text(lang.t('rep.closed')),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonal(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => _submitReport(SpotReportKind.crowded),
+                      child: Text(lang.t('rep.crowded')),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                lang.t('det.ownerOnly'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ] else ...<Widget>[
               // Alert Tag Selector
               Text(
                 lang.t('det.alertTitle'),

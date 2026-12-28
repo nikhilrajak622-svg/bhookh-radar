@@ -9,6 +9,7 @@ import 'controllers/auth_controller.dart';
 import 'controllers/bhookh_radar_controller.dart';
 import 'core/i18n/lang_controller.dart';
 import 'models/spot_model.dart';
+import 'models/spot_report.dart';
 import 'repositories/auth_repository.dart';
 import 'screens/add_spot_screen.dart';
 import 'screens/map_radar_screen.dart';
@@ -167,6 +168,13 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
               return SpotDetailScreen(
                 spot: latestSpot,
                 isOwner: _controller.isOwner(latestSpot.id),
+                onReport: (SpotReportKind kind, double lat, double lng) async {
+                  final bool ok = await _controller
+                      .reportSpot(latestSpot.id, kind, lat, lng)
+                      .catchError((_) => false);
+                  if (ok) return null;
+                  return _controller.lastError ?? _lang.t('err.sync');
+                },
                 onDelete: () async {
                   final bool ok = await _controller
                       .deleteSpot(latestSpot.id)
