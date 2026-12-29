@@ -29,6 +29,8 @@ class LangController extends ChangeNotifier {
         SpotCategory.paratha => t('cat.paratha'),
         SpotCategory.fullMeal => t('cat.fullMeal'),
         SpotCategory.medicalOrPaan => t('cat.medical'),
+        SpotCategory.fuelPump => t('cat.fuel'),
+        SpotCategory.evCharging => t('cat.ev'),
       };
 
   String alertChip(SpotAlert a) => switch (a) {

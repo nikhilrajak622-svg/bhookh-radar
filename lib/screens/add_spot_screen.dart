@@ -7,6 +7,7 @@ import '../core/security/privacy_guard.dart';
 import '../core/spot_rules.dart';
 import '../models/spot_model.dart';
 import '../services/location_service.dart';
+import '../ui/glass.dart';
 
 class AddSpotScreen extends StatefulWidget {
   final List<DateTime>? recentSpotCreationTimes;
@@ -25,6 +26,7 @@ class AddSpotScreen extends StatefulWidget {
 class _AddSpotScreenState extends State<AddSpotScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _descController = TextEditingController();
   final LocationService _locationService = LocationService();
 
   SpotCategory _selectedCategory = SpotCategory.chaiSnacks;
@@ -36,6 +38,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _descController.dispose();
     super.dispose();
   }
 
@@ -50,6 +53,16 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
       return false;
     }
     return true;
+  }
+
+  /// Business ke text ki safai: nayi lines rehti hain, control characters hatte hain, 300 akshar tak.
+  String _cleanDescription(String input) {
+    String t = input.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    t = t.replaceAll(RegExp(r'[\x00-\x09\x0B-\x1F\x7F]'), '');
+    t = t.replaceAll(RegExp(r'[ \t]+'), ' ');
+    t = t.replaceAll(RegExp(r'\n{3,}'), '\n\n');
+    t = t.trim();
+    return t.length <= 300 ? t : t.substring(0, 300).trim();
   }
 
   Future<void> _handleSaveSpot() async {
@@ -91,6 +104,7 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
         selection: TextSelection.collapsed(offset: cleanName.length),
       );
     }
+    final String cleanDescription = _cleanDescription(_descController.text);
 
     if (!mounted) return;
     setState(() {
@@ -115,8 +129,6 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
     }
 
     final DateTime nowUtc = DateTime.now().toUtc();
-    final DateTime expiryUtc = nowUtc.add(spotLifetime);
-
     final String uniqueId = 'spot_${nowUtc.microsecondsSinceEpoch}';
     final SpotModel createdSpot = SpotModel(
       id: uniqueId,
@@ -128,8 +140,9 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
       confidenceScore: 1,
       activeAlert: _selectedAlert,
       lastVerifiedAt: nowUtc,
-      expiresAt: expiryUtc,
+      expiresAt: nowUtc.add(spotLifetime),
       distanceMeters: 0.0,
+      description: cleanDescription,
     );
 
     setState(() => _isSaving = false);
@@ -140,154 +153,181 @@ class _AddSpotScreenState extends State<AddSpotScreen> {
     Navigator.of(context).pop(createdSpot);
   }
 
+  Widget _label(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 8),
+      child: Text(
+        text,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+      ),
+    );
+  }
+
+  InputDecoration _fieldDecoration(String hint) {
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: color),
+        );
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: const TextStyle(color: Colors.white54),
+      filled: true,
+      fillColor: Colors.white.withValues(alpha: 0.10),
+      counterStyle: const TextStyle(color: Colors.white54),
+      errorStyle: const TextStyle(color: Color(0xFFFFB4AB)),
+      border: border(Colors.white24),
+      enabledBorder: border(Colors.white24),
+      focusedBorder: border(Colors.white70),
+      errorBorder: border(const Color(0xFFFFB4AB)),
+      focusedErrorBorder: border(const Color(0xFFFFB4AB)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final LangController lang = LangScope.of(context);
 
-    return Scaffold(
-      appBar: AppBar(title: Text(lang.t('add.title'))),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Form(
+    return GlassPage(
+      title: lang.t('add.title'),
+      children: <Widget>[
+        Form(
           key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                lang.t('add.name'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _nameController,
-                enabled: !_isSaving,
-                maxLength: 50,
-                textInputAction: TextInputAction.done,
-                decoration: InputDecoration(
-                  hintText: lang.t('add.nameHint'),
-                  border: const OutlineInputBorder(),
+          child: Glass(
+            radius: 26,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _label(lang.t('add.name')),
+                TextFormField(
+                  controller: _nameController,
+                  enabled: !_isSaving,
+                  maxLength: 50,
+                  style: const TextStyle(color: Colors.white),
+                  cursorColor: Colors.white,
+                  textInputAction: TextInputAction.next,
+                  decoration: _fieldDecoration(lang.t('add.nameHint')),
+                  validator: (String? value) {
+                    return PrivacyGuard.validateSpotName(value ?? '');
+                  },
                 ),
-                validator: (String? value) {
-                  return PrivacyGuard.validateSpotName(value ?? '');
-                },
-              ),
-              const SizedBox(height: 16),
-              Text(
-                lang.t('add.category'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: SpotCategory.values.map((SpotCategory cat) {
-                  return ChoiceChip(
-                    label: Text(lang.categoryLabel(cat)),
-                    selected: _selectedCategory == cat,
-                    onSelected: _isSaving
-                        ? null
-                        : (bool selected) {
-                            if (!selected || !mounted) return;
-                            setState(() => _selectedCategory = cat);
-                          },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                lang.t('add.status'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <SpotStatus>[
-                  SpotStatus.open,
-                  SpotStatus.closingSoon,
-                  SpotStatus.closed,
-                ].map((SpotStatus st) {
-                  return ChoiceChip(
-                    label: Text(lang.statusLabel(st)),
-                    selected: _selectedStatus == st,
-                    onSelected: _isSaving
-                        ? null
-                        : (bool selected) {
-                            if (!selected || !mounted) return;
-                            setState(() => _selectedStatus = st);
-                          },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                lang.t('add.alert'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: SpotAlert.values.map((SpotAlert alert) {
-                  return ChoiceChip(
-                    label: Text(lang.alertChip(alert)),
-                    selected: _selectedAlert == alert,
-                    onSelected: _isSaving
-                        ? null
-                        : (bool selected) {
-                            if (!selected || !mounted) return;
-                            setState(() => _selectedAlert = alert);
-                          },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                lang.t('add.note', <String, String>{
-                  'max': '${AppConstants.maxNewSpotsPerDay}',
-                }),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              if (_errorMessage != null) ...<Widget>[
-                const SizedBox(height: 14),
-                Container(
+                _label(lang.t('add.category')),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: SpotCategory.values.map((SpotCategory cat) {
+                    return GlassChip(
+                      label: lang.categoryLabel(cat),
+                      selected: _selectedCategory == cat,
+                      onTap: _isSaving
+                          ? null
+                          : () {
+                              if (!mounted) return;
+                              setState(() => _selectedCategory = cat);
+                            },
+                    );
+                  }).toList(),
+                ),
+                _label(lang.t('add.business')),
+                TextFormField(
+                  controller: _descController,
+                  enabled: !_isSaving,
+                  maxLength: 300,
+                  minLines: 3,
+                  maxLines: 6,
+                  keyboardType: TextInputType.multiline,
+                  style: const TextStyle(color: Colors.white),
+                  cursorColor: Colors.white,
+                  decoration: _fieldDecoration(lang.t('add.businessHint')),
+                ),
+                _label(lang.t('add.status')),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <SpotStatus>[
+                    SpotStatus.open,
+                    SpotStatus.closingSoon,
+                    SpotStatus.closed,
+                  ].map((SpotStatus st) {
+                    return GlassChip(
+                      label: lang.statusLabel(st),
+                      selected: _selectedStatus == st,
+                      onTap: _isSaving
+                          ? null
+                          : () {
+                              if (!mounted) return;
+                              setState(() => _selectedStatus = st);
+                            },
+                    );
+                  }).toList(),
+                ),
+                _label(lang.t('add.alert')),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: SpotAlert.values.map((SpotAlert alert) {
+                    return GlassChip(
+                      label: lang.alertChip(alert),
+                      selected: _selectedAlert == alert,
+                      onTap: _isSaving
+                          ? null
+                          : () {
+                              if (!mounted) return;
+                              setState(() => _selectedAlert = alert);
+                            },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  lang.t('add.note', <String, String>{
+                    'max': '${AppConstants.maxNewSpotsPerDay}',
+                  }),
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  child: _errorMessage == null
+                      ? const SizedBox(width: double.infinity)
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 14),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              color: Colors.red.withValues(alpha: 0.22),
+                              border: Border.all(
+                                color: const Color(0xFFFFB4AB),
+                              ),
+                            ),
+                            child: Text(
+                              _errorMessage!,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    color: Colors.red.withValues(alpha: 0.12),
-                  ),
-                  child: Text(
-                    _errorMessage!,
-                    style: TextStyle(
-                      color: Colors.red[800],
-                      fontWeight: FontWeight.w500,
-                    ),
+                  child: GlassButton(
+                    label:
+                        _isSaving ? lang.t('add.saving') : lang.t('add.save'),
+                    icon: Icons.check,
+                    selected: true,
+                    busy: _isSaving,
+                    onPressed: _isSaving ? null : _handleSaveSpot,
                   ),
                 ),
               ],
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: FilledButton.icon(
-                  onPressed: _isSaving ? null : _handleSaveSpot,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save),
-                  label: Text(
-                    _isSaving ? lang.t('add.saving') : lang.t('add.save'),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

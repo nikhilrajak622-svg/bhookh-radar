@@ -36,13 +36,13 @@ enum SpotStatus {
   String get label {
     switch (this) {
       case SpotStatus.open:
-        return 'Khula Hai';
+        return 'Open';
       case SpotStatus.closingSoon:
-        return 'Jald Band Hoga';
+        return 'Closing Soon';
       case SpotStatus.closed:
-        return 'Band Hai';
+        return 'Closed';
       case SpotStatus.needsCheck:
-        return 'Check Zaroori';
+        return 'Needs Check';
     }
   }
 }
@@ -51,7 +51,9 @@ enum SpotCategory {
   chaiSnacks,
   paratha,
   fullMeal,
-  medicalOrPaan;
+  medicalOrPaan,
+  fuelPump,
+  evCharging;
 
   static SpotCategory fromString(String? value) {
     switch (value) {
@@ -63,6 +65,10 @@ enum SpotCategory {
         return SpotCategory.fullMeal;
       case 'medical_paan':
         return SpotCategory.medicalOrPaan;
+      case 'fuel_pump':
+        return SpotCategory.fuelPump;
+      case 'ev_charging':
+        return SpotCategory.evCharging;
       default:
         return SpotCategory.chaiSnacks;
     }
@@ -78,6 +84,10 @@ enum SpotCategory {
         return 'full_meal';
       case SpotCategory.medicalOrPaan:
         return 'medical_paan';
+      case SpotCategory.fuelPump:
+        return 'fuel_pump';
+      case SpotCategory.evCharging:
+        return 'ev_charging';
     }
   }
 
@@ -90,7 +100,11 @@ enum SpotCategory {
       case SpotCategory.fullMeal:
         return 'Full Meal';
       case SpotCategory.medicalOrPaan:
-        return 'Medical / Paan';
+        return 'Medicine store';
+      case SpotCategory.fuelPump:
+        return 'Fuel pump (Petrol / Diesel)';
+      case SpotCategory.evCharging:
+        return 'EV charging';
     }
   }
 }
@@ -148,6 +162,9 @@ class SpotModel {
   final DateTime? expiresAt;
   final double? distanceMeters; // Optional: runtime par UI ke liye
 
+  /// Owner ka likha business ka text (menu, price, timing...), taaki logon ko puchna na pade.
+  final String description;
+
   const SpotModel({
     required this.id,
     required this.name,
@@ -160,6 +177,7 @@ class SpotModel {
     this.lastVerifiedAt,
     this.expiresAt,
     this.distanceMeters,
+    this.description = '',
   });
 
   /// Agar status ka expiry time nikal gaya ho aur status 'open' ya 'closingSoon' tha,
@@ -178,7 +196,6 @@ class SpotModel {
     return currentStatus;
   }
 
-  /// Confidence level ke hisaab se badge color (Green = Verified, Amber = Unverified/Check)
   Color get statusColor {
     switch (effectiveStatus) {
       case SpotStatus.open:
@@ -224,6 +241,7 @@ class SpotModel {
       lastVerifiedAt: _parseDateTime(data['last_verified_at']),
       expiresAt: _parseDateTime(data['expires_at']),
       distanceMeters: distanceMeters,
+      description: (data['description'] ?? '').toString().trim(),
     );
   }
 
@@ -232,11 +250,12 @@ class SpotModel {
     required String geohash,
   }) {
     final DateTime now = DateTime.now().toUtc();
-    final DateTime expiry = now.add(const Duration(hours: 2));
+    final DateTime expiry = now.add(const Duration(hours: 12));
 
     return <String, dynamic>{
       'name': name.trim(),
       'category': category.toFirestoreValue(),
+      'description': description,
       'location': <String, dynamic>{
         'lat': latitude,
         'lng': longitude,
@@ -264,6 +283,7 @@ class SpotModel {
     DateTime? lastVerifiedAt,
     DateTime? expiresAt,
     double? distanceMeters,
+    String? description,
   }) {
     return SpotModel(
       id: id ?? this.id,
@@ -277,6 +297,7 @@ class SpotModel {
       lastVerifiedAt: lastVerifiedAt ?? this.lastVerifiedAt,
       expiresAt: expiresAt ?? this.expiresAt,
       distanceMeters: distanceMeters ?? this.distanceMeters,
+      description: description ?? this.description,
     );
   }
 
@@ -308,7 +329,6 @@ class SpotModel {
     if (value is int) {
       return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
     }
-    // Agar Firestore Timestamp object aaye toh `.toDate()` method exist karta hai
     try {
       final dynamic dt = value.toDate();
       if (dt is DateTime) return dt;

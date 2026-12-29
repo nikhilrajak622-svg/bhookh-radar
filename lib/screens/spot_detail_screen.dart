@@ -9,6 +9,7 @@ import '../core/utils/distance_calculator.dart';
 import '../models/spot_model.dart';
 import '../models/spot_report.dart';
 import '../services/location_service.dart';
+import '../ui/glass.dart';
 
 class SpotDetailScreen extends StatefulWidget {
   final SpotModel spot;
@@ -360,250 +361,315 @@ class _SpotDetailScreenState extends State<SpotDetailScreen> {
     return lang.t('det.validFor', <String, String>{'t': span});
   }
 
+  Widget _heading(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Text(
+        text,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+      ),
+    );
+  }
+
+  Widget _alertChips(LangController lang) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: SpotAlert.values.map((SpotAlert alert) {
+        return GlassChip(
+          label: lang.alertChip(alert),
+          selected: _selectedAlert == alert,
+          onTap: _isSubmitting
+              ? null
+              : () {
+                  if (!mounted) return;
+                  setState(() => _selectedAlert = alert);
+                },
+        );
+      }).toList(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final LangController lang = LangScope.of(context);
     final SpotStatus effective = _spot.effectiveStatus;
     final String? alertBadge = lang.alertBadge(_spot.activeAlert);
+    final String radius = '${AppConstants.maxVerificationRadiusMeters.round()}';
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _spot.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            // Status Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        CircleAvatar(
-                          radius: 10,
-                          backgroundColor: spotColor(_spot),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            lang.statusLabel(effective),
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleLarge
-                                ?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        Chip(
-                          label: Text(
-                            lang.t('det.confidence', <String, String>{
-                              'n': '${_spot.confidenceScore}',
-                            }),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(lang.t('det.category', <String, String>{
-                      'v': lang.categoryLabel(_spot.category),
-                    })),
-                    const SizedBox(height: 4),
-                    Text(lang.t('det.location', <String, String>{
-                      'v': _formatDistanceText(lang),
-                    })),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: <Widget>[
-                        CircleAvatar(
-                          radius: 5,
-                          backgroundColor: spotColor(_spot),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(lang.t('det.verified', <String, String>{
-                          't': _formatVerified(lang),
-                        })),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(_formatExpiryText(lang)),
-                    if (alertBadge != null) ...<Widget>[
-                      const SizedBox(height: 10),
-                      Chip(
-                        avatar:
-                            const Icon(Icons.warning_amber_rounded, size: 18),
-                        label: Text(alertBadge),
+    return GlassPage(
+      title: _spot.name,
+      children: <Widget>[
+        // Status card
+        Glass(
+          radius: 26,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  CircleAvatar(
+                    radius: 10,
+                    backgroundColor: spotColor(_spot),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      lang.statusLabel(effective),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
                       ),
+                    ),
+                  ),
+                  GlassPill(
+                    radius: 14,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    child: Text(
+                      lang.t('det.confidence', <String, String>{
+                        'n': '${_spot.confidenceScore}',
+                      }),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                lang.t('det.category', <String, String>{
+                  'v': lang.categoryLabel(_spot.category),
+                }),
+                style: const TextStyle(color: Colors.white70),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                lang.t('det.location', <String, String>{
+                  'v': _formatDistanceText(lang),
+                }),
+                style: const TextStyle(color: Colors.white70),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: <Widget>[
+                  CircleAvatar(radius: 5, backgroundColor: spotColor(_spot)),
+                  const SizedBox(width: 6),
+                  Text(
+                    lang.t('det.verified', <String, String>{
+                      't': _formatVerified(lang),
+                    }),
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _formatExpiryText(lang),
+                style: const TextStyle(color: Colors.white70),
+              ),
+              if (alertBadge != null) ...<Widget>[
+                const SizedBox(height: 12),
+                GlassPill(
+                  radius: 16,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const Icon(Icons.warning_amber_rounded, size: 18),
+                      const SizedBox(width: 6),
+                      Text(alertBadge),
                     ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        // Owner ka likha business ka text
+        if (_spot.description.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 14),
+          Glass(
+            radius: 26,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _heading(lang.t('det.about')),
+                Text(
+                  _spot.description,
+                  style: const TextStyle(height: 1.4),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+
+        if (!widget.isOwner)
+          Glass(
+            radius: 26,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _heading(lang.t('det.reportTitle', <String, String>{
+                  'm': radius,
+                })),
+                if (_isSubmitting) ...<Widget>[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: const LinearProgressIndicator(
+                      minHeight: 3,
+                      color: Colors.white,
+                      backgroundColor: Colors.white24,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: GlassButton(
+                        label: lang.t('rep.open'),
+                        dense: true,
+                        selected: true,
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => _submitReport(SpotReportKind.open),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GlassButton(
+                        label: lang.t('rep.closed'),
+                        dense: true,
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => _submitReport(SpotReportKind.closed),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GlassButton(
+                        label: lang.t('rep.crowded'),
+                        dense: true,
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => _submitReport(SpotReportKind.crowded),
+                      ),
+                    ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 12),
+                Text(
+                  lang.t('det.ownerOnly'),
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+              ],
             ),
-            const SizedBox(height: 20),
-
-            if (!widget.isOwner) ...<Widget>[
-              Text(
-                lang.t('det.reportTitle', <String, String>{
-                  'm': '${AppConstants.maxVerificationRadiusMeters.round()}',
-                }),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 12),
-              if (_isSubmitting) ...<Widget>[
-                const Center(child: CircularProgressIndicator()),
-                const SizedBox(height: 12),
-              ],
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: _isSubmitting
-                          ? null
-                          : () => _submitReport(SpotReportKind.open),
-                      child: Text(lang.t('rep.open')),
+          )
+        else
+          Glass(
+            radius: 26,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _heading(lang.t('det.alertTitle')),
+                _alertChips(lang),
+                const SizedBox(height: 22),
+                _heading(lang.t('det.liveTitle', <String, String>{
+                  'm': radius,
+                })),
+                if (_isSubmitting) ...<Widget>[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: const LinearProgressIndicator(
+                      minHeight: 3,
+                      color: Colors.white,
+                      backgroundColor: Colors.white24,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.tonal(
-                      onPressed: _isSubmitting
-                          ? null
-                          : () => _submitReport(SpotReportKind.closed),
-                      child: Text(lang.t('rep.closed')),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.tonal(
-                      onPressed: _isSubmitting
-                          ? null
-                          : () => _submitReport(SpotReportKind.crowded),
-                      child: Text(lang.t('rep.crowded')),
-                    ),
-                  ),
+                  const SizedBox(height: 12),
                 ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                lang.t('det.ownerOnly'),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ] else ...<Widget>[
-              // Alert Tag Selector
-              Text(
-                lang.t('det.alertTitle'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: SpotAlert.values.map((SpotAlert alert) {
-                  return ChoiceChip(
-                    label: Text(lang.alertChip(alert)),
-                    selected: _selectedAlert == alert,
-                    onSelected: _isSubmitting
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: GlassButton(
+                        label: lang.t('det.btnOpen'),
+                        selected: true,
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => _submitStatusUpdate(SpotStatus.open),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GlassButton(
+                        label: lang.t('det.btnClosingSoon'),
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => _submitStatusUpdate(SpotStatus.closingSoon),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: GlassButton(
+                    label: lang.t('det.btnClosed'),
+                    icon: Icons.cancel,
+                    onPressed: _isSubmitting
                         ? null
-                        : (bool selected) {
-                            if (!selected || !mounted) return;
-                            setState(() => _selectedAlert = alert);
-                          },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 24),
-
-              // Live Status Update Buttons (200m Geofenced)
-              Text(
-                lang.t('det.liveTitle', <String, String>{
-                  'm': '${AppConstants.maxVerificationRadiusMeters.round()}',
-                }),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 12),
-              if (_isSubmitting) ...<Widget>[
-                const Center(child: CircularProgressIndicator()),
-                const SizedBox(height: 12),
+                        : () => _submitStatusUpdate(SpotStatus.closed),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                SizedBox(
+                  width: double.infinity,
+                  child: GlassButton(
+                    label: lang.t('det.btnDelete'),
+                    icon: Icons.delete_outline,
+                    destructive: true,
+                    onPressed: _isSubmitting ? null : _confirmAndDelete,
+                  ),
+                ),
               ],
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: _isSubmitting
-                          ? null
-                          : () => _submitStatusUpdate(SpotStatus.open),
-                      icon: const Icon(Icons.check_circle),
-                      label: Text(lang.t('det.btnOpen')),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      onPressed: _isSubmitting
-                          ? null
-                          : () => _submitStatusUpdate(SpotStatus.closingSoon),
-                      icon: const Icon(Icons.schedule),
-                      label: Text(lang.t('det.btnClosingSoon')),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _isSubmitting
-                      ? null
-                      : () => _submitStatusUpdate(SpotStatus.closed),
-                  icon: const Icon(Icons.cancel),
-                  label: Text(lang.t('det.btnClosed')),
-                ),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: TextButton.icon(
-                  onPressed: _isSubmitting ? null : _confirmAndDelete,
-                  style: TextButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.error,
-                  ),
-                  icon: const Icon(Icons.delete_outline),
-                  label: Text(lang.t('det.btnDelete')),
-                ),
-              ),
-            ],
+            ),
+          ),
 
-            if (_feedbackMessage != null) ...<Widget>[
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  color: _isFeedbackError
-                      ? Colors.red.withValues(alpha: 0.12)
-                      : Colors.green.withValues(alpha: 0.12),
-                ),
-                child: Text(
-                  _feedbackMessage!,
-                  style: TextStyle(
-                    color:
-                        _isFeedbackError ? Colors.red[800] : Colors.green[800],
-                    fontWeight: FontWeight.w500,
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          child: _feedbackMessage == null
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      color: (_isFeedbackError ? Colors.red : Colors.green)
+                          .withValues(alpha: 0.22),
+                      border: Border.all(
+                        color: _isFeedbackError
+                            ? const Color(0xFFFFB4AB)
+                            : const Color(0xFFA5D6A7),
+                      ),
+                    ),
+                    child: Text(
+                      _feedbackMessage!,
+                      style: const TextStyle(fontWeight: FontWeight.w500),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ],
         ),
-      ),
+      ],
     );
   }
 }

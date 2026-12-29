@@ -5,7 +5,7 @@ import 'spot_rules.dart';
 
 enum Freshness { fresh, recent, stale }
 
-/// Spot kitna taaza verified hai: 0-10 min fresh, 10-30 min recent, uske baad stale.
+/// Spot kitna taaza verified hai: 0-10 min fresh, 10 min-2 ghante recent, uske baad stale.
 Freshness freshnessOf(SpotModel spot, {DateTime? now}) {
   final DateTime? verified = spot.lastVerifiedAt;
   if (verified == null) return Freshness.stale;
@@ -35,7 +35,7 @@ Color spotColor(SpotModel spot) {
   return base;
 }
 
-/// "Open now": khula ya jald band hone wala, aur haal hi mein verified.
+/// "Open now": khula ya jald band hone wala, aur haal hi mein (2 ghante ke andar) verified.
 bool isOpenNowSpot(SpotModel spot) {
   final SpotStatus st = spot.effectiveStatus;
   final bool open = st == SpotStatus.open || st == SpotStatus.closingSoon;
@@ -53,4 +53,6 @@ IconData categoryIcon(SpotCategory category) => switch (category) {
       SpotCategory.paratha => Icons.restaurant,
       SpotCategory.fullMeal => Icons.dinner_dining,
       SpotCategory.medicalOrPaan => Icons.local_pharmacy,
+      SpotCategory.fuelPump => Icons.local_gas_station,
+      SpotCategory.evCharging => Icons.ev_station,
     };

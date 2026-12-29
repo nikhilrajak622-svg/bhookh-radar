@@ -78,6 +78,7 @@ class SupabaseSpotRepository implements SpotRepository {
         'p_lng': spot.longitude,
         'p_status': spot.currentStatus.toFirestoreValue(),
         'p_alert': spot.activeAlert.toFirestoreValue(),
+        'p_description': spot.description,
       });
     } catch (e) {
       debugPrint('CREATE SPOT ERROR: $e');

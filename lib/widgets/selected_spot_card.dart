@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import '../core/spot_visuals.dart';
 import '../models/spot_model.dart';
 import '../ui/glass.dart';
-import '../ui/ui_tokens.dart';
 import 'spot_pin.dart';
 
 /// Map par spot tap karne par neeche aane wala glass card.
+/// Card neeche ki parat (50% glass), uske buttons upar ki parat (100% glass).
 class SelectedSpotCard extends StatelessWidget {
   const SelectedSpotCard({
     super.key,
@@ -16,7 +16,6 @@ class SelectedSpotCard extends StatelessWidget {
     required this.infoLine,
     required this.detailsLabel,
     required this.routeLabel,
-    required this.onClose,
     required this.onDetails,
     required this.onRoute,
   });
@@ -27,7 +26,6 @@ class SelectedSpotCard extends StatelessWidget {
   final String infoLine;
   final String detailsLabel;
   final String routeLabel;
-  final VoidCallback onClose;
   final VoidCallback onDetails;
   final VoidCallback onRoute;
 
@@ -67,14 +65,9 @@ class SelectedSpotCard extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(
-                onPressed: onClose,
-                icon: const Icon(Icons.close),
-                color: Colors.white,
-              ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Row(
             children: <Widget>[
               Container(
@@ -108,25 +101,18 @@ class SelectedSpotCard extends StatelessWidget {
           Row(
             children: <Widget>[
               Expanded(
-                child: FilledButton(
+                child: GlassButton(
+                  label: detailsLabel,
+                  selected: true,
                   onPressed: onDetails,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Ui.accent,
-                    foregroundColor: Ui.ink,
-                  ),
-                  child: Text(detailsLabel),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: OutlinedButton.icon(
+                child: GlassButton(
+                  label: routeLabel,
+                  icon: Icons.directions,
                   onPressed: onRoute,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white54),
-                  ),
-                  icon: const Icon(Icons.directions, size: 18),
-                  label: Text(routeLabel),
                 ),
               ),
             ],

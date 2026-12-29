@@ -25,7 +25,7 @@ const Map<String, String> stringsEn = <String, String>{
   'cat.chai': 'Chai / Snacks',
   'cat.paratha': 'Paratha / Dhaba',
   'cat.fullMeal': 'Full Meal',
-  'cat.medical': 'Medical / Paan',
+  'cat.medical': 'Medicine store',
   'alert.none': 'No Alert',
   'alert.police': 'Police Round',
   'alert.rush': 'Heavy Rush',
@@ -38,7 +38,7 @@ const Map<String, String> stringsEn = <String, String>{
   'add.status': 'Current Status',
   'add.alert': 'Alert Tag (Optional)',
   'add.note':
-      'Note: The spot is pinned at your current GPS location and disappears automatically after 1 hour. You can add at most {max} spots per 24 hours.',
+      'Note: The spot is pinned at your current GPS location. It disappears after 12 hours unless people keep confirming it. You can add at most {max} spots per 24 hours.',
   'add.saving': 'Saving...',
   'add.save': 'Save Spot',
   'add.gpsError':
@@ -88,7 +88,7 @@ const Map<String, String> stringsEn = <String, String>{
   'nav.profile': 'Profile',
   'sheet.title': 'Nearby spots',
   'map.nearby': '{n} spots within {km} km',
-  'map.attribution': '© OpenStreetMap contributors · © CARTO',
+  'map.attribution': '© OpenStreetMap contributors',
   'map.routeError': 'Could not open the maps app.',
   'spot.details': 'Details',
   'spot.route': 'Route',
@@ -103,5 +103,11 @@ const Map<String, String> stringsEn = <String, String>{
   'profile.spots': 'Spots added',
   'profile.reports': 'Reports sent',
   'profile.updates': 'Status updates',
-  'profile.about': 'Map data © OpenStreetMap contributors · © CARTO',
+  'profile.about': 'Map data © OpenStreetMap contributors',
+  'cat.fuel': 'Fuel pump (Petrol / Diesel)',
+  'cat.ev': 'EV charging',
+  'add.business': 'Business details (optional)',
+  'add.businessHint':
+      'Menu, prices, timings, UPI / cash, parking... anything people usually ask',
+  'det.about': 'About this spot',
 };

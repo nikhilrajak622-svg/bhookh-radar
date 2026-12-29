@@ -61,6 +61,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
+  final ValueNotifier<String?> _selectedSpotId = ValueNotifier<String?>(null);
   Timer? _refreshTimer;
   Timer? _pruneTimer;
   String? _startupMessage;
@@ -134,6 +135,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
     _controller.dispose();
     _authController.dispose();
     _lang.dispose();
+    _selectedSpotId.dispose();
     super.dispose();
   }
 
@@ -240,8 +242,10 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
                 ]),
                 builder: (BuildContext context, _) {
                   return HomeShell(
+                    selection: _selectedSpotId,
                     onAddSpotTap: _openAddSpot,
                     explore: MapRadarScreen(
+                      selection: _selectedSpotId,
                       initialSpots: _controller.spots,
                       onSpotSelected: _openSpotDetail,
                       tileProvider: widget.mapTileProvider,

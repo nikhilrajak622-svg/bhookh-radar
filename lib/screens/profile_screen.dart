@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/i18n/lang_controller.dart';
 import '../services/supabase_auth_service.dart';
+import '../ui/glass.dart';
 import '../ui/ui_tokens.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -71,42 +72,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _busy = false);
   }
 
-  Widget _panel(Widget child) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
-
   Widget _stat(String label, String key) {
     final String value = _stats == null ? '-' : '${_stats![key] ?? 0}';
-    return _panel(
-      Column(
+    return Glass(
+      radius: 22,
+      padding: const EdgeInsets.all(16),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
             value,
-            style: const TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              color: Ui.ink,
-            ),
+            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 2),
           Text(label,
-              style: const TextStyle(fontSize: 12, color: Colors.black54)),
+              style: const TextStyle(fontSize: 12, color: Colors.white70)),
         ],
       ),
     );
@@ -123,14 +103,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final String initial =
         name.isEmpty ? '?' : name.substring(0, 1).toUpperCase();
 
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[Color(0xFFE3EEE6), Ui.mist],
-        ),
-      ),
+    return GlassBackdrop(
       child: SafeArea(
         bottom: false,
         child: ListView(
@@ -141,16 +114,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
               style: const TextStyle(
                 fontSize: 26,
                 fontWeight: FontWeight.w800,
-                color: Ui.ink,
+                color: Colors.white,
               ),
             ),
             const SizedBox(height: 16),
-            _panel(
-              Row(
+            Glass(
+              radius: 24,
+              padding: const EdgeInsets.all(16),
+              child: Row(
                 children: <Widget>[
-                  CircleAvatar(
-                    radius: 30,
-                    backgroundColor: Ui.accent,
+                  GlassIconButton(
+                    size: 60,
+                    onTap: null,
+                    selected: true,
                     child: Text(
                       initial,
                       style: const TextStyle(
@@ -172,7 +148,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
-                            color: Ui.ink,
                           ),
                         ),
                         if (!guest && auth.email != null)
@@ -182,7 +157,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 12,
-                              color: Colors.black54,
+                              color: Colors.white70,
                             ),
                           ),
                       ],
@@ -203,36 +178,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 12),
             _stat(lang.t('profile.updates'), 'updates_made'),
             const SizedBox(height: 12),
-            _panel(
-              Column(
+            Glass(
+              radius: 24,
+              padding: const EdgeInsets.all(16),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
                     guest
                         ? lang.t('profile.guestNote')
                         : lang.t('profile.signedIn'),
-                    style: const TextStyle(color: Colors.black87),
+                    style: const TextStyle(color: Colors.white70),
                   ),
                   const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
                     child: guest
-                        ? FilledButton.icon(
-                            onPressed: _busy ? null : _signIn,
-                            icon: const Icon(Icons.login),
-                            label: Text(lang.t('profile.signInGoogle')),
+                        ? GlassButton(
+                            label: lang.t('profile.signInGoogle'),
+                            icon: Icons.login,
+                            selected: true,
+                            busy: _busy,
+                            onPressed: _signIn,
                           )
-                        : OutlinedButton.icon(
-                            onPressed: _busy ? null : _signOut,
-                            icon: const Icon(Icons.logout),
-                            label: Text(lang.t('profile.signOut')),
+                        : GlassButton(
+                            label: lang.t('profile.signOut'),
+                            icon: Icons.logout,
+                            busy: _busy,
+                            onPressed: _signOut,
                           ),
                   ),
                   if (_error != null) ...<Widget>[
                     const SizedBox(height: 10),
                     Text(
                       _error!,
-                      style: TextStyle(color: Colors.red[800], fontSize: 12),
+                      style: const TextStyle(
+                        color: Color(0xFFFFB4AB),
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ],
@@ -242,7 +225,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Text(
               lang.t('profile.about'),
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, color: Colors.black45),
+              style: const TextStyle(fontSize: 11, color: Colors.white54),
             ),
           ],
         ),
