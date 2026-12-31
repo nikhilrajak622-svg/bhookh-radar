@@ -1,0 +1,29 @@
+name: Nightly DB backup
+
+on:
+  schedule:
+    - cron: '30 20 * * *'   # raat 2:00 baje (IST)
+  workflow_dispatch:         # haath se bhi chala sakte ho
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dump and encrypt
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          docker run --rm postgres:17 pg_dump "$DB_URL" \
+            --schema=public --no-owner --no-privileges > backup.sql
+          test -s backup.sql
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" \
+            --symmetric --cipher-algo AES256 -o backup.sql.gpg backup.sql
+          rm backup.sql
+
+      # Repo public hai, isliye file encrypted hi upload hoti hai
+      - uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_id }}
+          path: backup.sql.gpg
+          retention-days: 14

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../core/i18n/lang_controller.dart';
@@ -95,6 +97,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final LangController lang = LangScope.of(context);
+    final double side = math.max(
+      16.0,
+      (MediaQuery.sizeOf(context).width - Ui.maxContentWidth) / 2,
+    );
     final SupabaseAuthService auth = widget.auth;
     final bool guest = auth.isGuest;
     final String name = guest
@@ -107,7 +113,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: SafeArea(
         bottom: false,
         child: ListView(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, shellInset(context) + 8),
+          padding: EdgeInsets.fromLTRB(side, 16, side, shellInset(context) + 8),
           children: <Widget>[
             Text(
               lang.t('profile.title'),

@@ -24,7 +24,17 @@ jobs:
           channel: stable
 
       - run: flutter pub get
+
+      # Gate: code mein error ho to build/deploy yahin ruk jaata hai, purani site waisi hi chalti rehti hai
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
       - run: flutter build web --release --base-href "/bhookh-radar/"
+
+      # Build ban gayi par khaali/toota output ho to deploy mat karo
+      - name: Check build output
+        run: |
+          test -s build/web/index.html
+          test -s build/web/main.dart.js
 
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -39,3 +49,13 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Deploy ke baad site sach mein khul rahi hai ya nahi
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Smoke test
+        run: |
+          sleep 20
+          curl -fsS --retry 5 --retry-delay 10 "https://nikhilrajak622-svg.github.io/bhookh-radar/" | grep -qi "flutter"

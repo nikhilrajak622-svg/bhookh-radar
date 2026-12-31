@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -422,6 +423,7 @@ class GlassBackdrop extends StatelessWidget {
 }
 
 /// Glass page: peeche ka backdrop, upar glass bar (back button + title), neeche scroll hone wala content.
+/// Badi screen par content beech mein ek theek chaudai tak simit rehta hai.
 class GlassPage extends StatelessWidget {
   const GlassPage({super.key, required this.title, required this.children});
 
@@ -430,13 +432,17 @@ class GlassPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final double side = math.max(
+      16.0,
+      (MediaQuery.sizeOf(context).width - Ui.maxContentWidth) / 2,
+    );
     return Scaffold(
       body: GlassBackdrop(
         child: SafeArea(
           child: Column(
             children: <Widget>[
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                padding: EdgeInsets.fromLTRB(side - 4, 8, side - 4, 4),
                 child: Glass(
                   radius: 30,
                   padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
@@ -464,7 +470,7 @@ class GlassPage extends StatelessWidget {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                  padding: EdgeInsets.fromLTRB(side, 8, side, 28),
                   children: children,
                 ),
               ),

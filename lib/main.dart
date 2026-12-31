@@ -64,7 +64,6 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
   final ValueNotifier<String?> _selectedSpotId = ValueNotifier<String?>(null);
   Timer? _refreshTimer;
   Timer? _pruneTimer;
-  String? _startupMessage;
   bool _isBootstrapped = false;
 
   @override
@@ -88,21 +87,20 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
       // Safe fallback if local storage read fails
     }
 
-    String? startupMessage;
+    String? loginMessage;
     try {
       await _spotRepository.ensureSignedIn();
     } catch (e) {
       debugPrint('LOGIN ERROR: $e');
-      startupMessage = _lang.t('login.error', <String, String>{'error': '$e'});
+      loginMessage = _lang.t('login.error', <String, String>{'error': '$e'});
     }
 
-    try {
-      await _controller.loadInitialSpots();
-      _spotRepository.listenForChanges(_controller.refreshFromServer);
-    } catch (_) {
-      // Controller khud error set karta hai
-    }
-    startupMessage ??= _controller.lastError;
+    // App turant dikhao; spots peeche se aate hain (tab tak skeleton dikhta hai)
+    if (!mounted) return;
+    setState(() => _isBootstrapped = true);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _showMessage(loginMessage),
+    );
 
     // Realtime band ho jaye to bhi list har minute apne aap naya ho
     _refreshTimer = Timer.periodic(
@@ -115,14 +113,11 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
       (_) => _controller.pruneExpired(),
     );
 
+    await _controller.loadInitialSpots();
+    // Realtime events 600 ms mein jod kar ek hi fetch banate hain
+    _spotRepository.listenForChanges(_controller.scheduleRefresh);
     if (!mounted) return;
-    setState(() {
-      _startupMessage = startupMessage;
-      _isBootstrapped = true;
-    });
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _showMessage(_startupMessage),
-    );
+    if (loginMessage == null) _showMessage(_controller.lastError);
   }
 
   @override
@@ -229,6 +224,19 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
         title: 'Bhookh Radar',
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
+        // Bade font wale phone par bhi layout na toote
+        builder: (BuildContext context, Widget? child) {
+          final MediaQueryData mq = MediaQuery.of(context);
+          return MediaQuery(
+            data: mq.copyWith(
+              textScaler: mq.textScaler.clamp(
+                minScaleFactor: 0.9,
+                maxScaleFactor: 1.25,
+              ),
+            ),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
         home: !_isBootstrapped
             ? const Scaffold(
                 body: Center(
@@ -246,6 +254,7 @@ class _BhookhRadarAppState extends State<BhookhRadarApp> {
                     onAddSpotTap: _openAddSpot,
                     explore: MapRadarScreen(
                       selection: _selectedSpotId,
+                      isLoading: _controller.isSyncing,
                       initialSpots: _controller.spots,
                       onSpotSelected: _openSpotDetail,
                       tileProvider: widget.mapTileProvider,

@@ -110,4 +110,6 @@ const Map<String, String> stringsEn = <String, String>{
   'add.businessHint':
       'Menu, prices, timings, UPI / cash, parking... anything people usually ask',
   'det.about': 'About this spot',
+  'err.timeout': 'The server took too long to respond. Please try again.',
+  'err.rateLimit': 'Too many actions in a short time. Please wait a bit.',
 };

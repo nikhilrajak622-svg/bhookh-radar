@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../core/i18n/lang_controller.dart';
@@ -43,6 +45,10 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final LangController lang = LangScope.of(context);
     final double bottom = MediaQuery.paddingOf(context).bottom;
+    final double side = math.max(
+      28.0,
+      (MediaQuery.sizeOf(context).width - Ui.maxNavWidth) / 2,
+    );
 
     return Scaffold(
       body: Stack(
@@ -58,8 +64,8 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ),
           Positioned(
-            left: 28,
-            right: 28,
+            left: side,
+            right: side,
             bottom: 12 + bottom,
             child: ValueListenableBuilder<String?>(
               valueListenable: widget.selection,

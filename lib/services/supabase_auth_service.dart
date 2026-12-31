@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/net_guard.dart';
+
 /// Guest (anonymous) aur Google login, aur profile ke stats.
 class SupabaseAuthService extends ChangeNotifier {
   SupabaseAuthService({SupabaseClient? client})
@@ -93,7 +95,7 @@ class SupabaseAuthService extends ChangeNotifier {
   /// Profile ke aankde. Na mile to null.
   Future<Map<String, int>?> fetchStats() async {
     try {
-      final dynamic res = await _client.rpc('my_stats');
+      final dynamic res = await withTimeout(_client.rpc('my_stats'));
       if (res is! Map) return null;
       int toInt(Object? v) => v is num ? v.toInt() : (int.tryParse('$v') ?? 0);
       return <String, int>{

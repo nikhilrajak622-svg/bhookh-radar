@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import '../core/i18n/lang_controller.dart';
+import '../core/net_guard.dart';
 import '../models/spot_model.dart';
 import '../models/spot_report.dart';
 import '../services/spot_repository.dart';
@@ -31,6 +34,14 @@ class BhookhRadarController extends ChangeNotifier {
   final AuthController? _authController;
   final UserActivityTracker _activityTracker;
   final Translate? _translate;
+
+  // Server par bojh kam karne ke liye
+  final CircuitBreaker _breaker = CircuitBreaker();
+  final Debouncer _refreshDebouncer =
+      Debouncer(const Duration(milliseconds: 600));
+  Future<void>? _inFlightRefresh;
+  DateTime? _lastFetchAt;
+  bool _disposed = false;
 
   bool _isSyncing = false;
   String? _lastError;
@@ -98,7 +109,10 @@ class BhookhRadarController extends ChangeNotifier {
       _spots
         ..clear()
         ..addAll(fetched.where((SpotModel s) => !s.isExpired));
+      _breaker.recordSuccess();
+      _lastFetchAt = DateTime.now();
     } catch (_) {
+      _breaker.recordFailure();
       _lastError = _t('err.loadSpots');
     } finally {
       _isSyncing = false;
@@ -106,23 +120,59 @@ class BhookhRadarController extends ChangeNotifier {
     }
   }
 
-  /// Chupchap server se list dobara lo (realtime aur sync ke liye).
-  Future<void> refreshFromServer() async {
+  /// Realtime events ki baarish mein baar baar server par mat jao: 600 ms mein ek hi baar.
+  void scheduleRefresh() {
+    _refreshDebouncer.run(() {
+      refreshFromServer();
+    });
+  }
+
+  /// Server se list dobara lo. Ek waqt par ek hi fetch chalta hai,
+  /// 3 sec ke andar dobara fetch skip hota hai, aur server baar baar fail ho to kuch der ruk jaata hai.
+  /// force: true = kisi badlaav ke baad (naya fetch zaroor chalega).
+  Future<void> refreshFromServer({bool force = false}) async {
+    final Future<void>? running = _inFlightRefresh;
+    if (running != null) {
+      if (!force) return running;
+      await running; // pehla fetch khatam hone do, phir taaza fetch
+    } else if (!force) {
+      final DateTime? last = _lastFetchAt;
+      if (last != null &&
+          DateTime.now().difference(last) < const Duration(seconds: 3)) {
+        return;
+      }
+    }
+
+    final Future<void> job = _doRefresh(force);
+    _inFlightRefresh = job;
+    try {
+      await job;
+    } finally {
+      if (identical(_inFlightRefresh, job)) _inFlightRefresh = null;
+    }
+  }
+
+  Future<void> _doRefresh(bool force) async {
+    if (!force && !_breaker.allowRequest) return;
     try {
       final List<SpotModel> fetched = await _repository.fetchSpots();
       _spots
         ..clear()
         ..addAll(fetched.where((SpotModel s) => !s.isExpired));
+      _breaker.recordSuccess();
+      _lastFetchAt = DateTime.now();
     } catch (_) {
-      // purani list dikhti rahegi
+      _breaker.recordFailure(); // purani list dikhti rahegi
     }
     notifyListeners();
   }
 
   String _friendlyError(Object e) {
+    if (e is TimeoutException) return _t('err.timeout');
     final String text = e.toString();
     if (text.contains('daily limit')) return _t('err.dailyLimit');
     if (text.contains('cooldown')) return _t('err.cooldown');
+    if (text.contains('rate limit')) return _t('err.rateLimit');
     if (text.contains('login required')) return _t('err.loginRequired');
     if (text.contains('not owner')) return _t('err.notOwner');
     if (text.contains('expired')) return _t('err.expired');
@@ -168,7 +218,7 @@ class BhookhRadarController extends ChangeNotifier {
       // Server ne mana kiya: local limit use mat karo, aur atka hua spot hatao
       _lastError = _friendlyError(e);
       _spots.removeWhere((SpotModel s) => s.id == newSpot.id);
-      await refreshFromServer();
+      await refreshFromServer(force: true);
       return false;
     }
 
@@ -182,7 +232,7 @@ class BhookhRadarController extends ChangeNotifier {
     } catch (_) {
       // Local record fail ho to bhi spot ban chuka hai
     }
-    await refreshFromServer();
+    await refreshFromServer(force: true);
     return true;
   }
 
@@ -232,7 +282,7 @@ class BhookhRadarController extends ChangeNotifier {
         final int idx = _spots.indexWhere((SpotModel s) => s.id == spotId);
         if (idx >= 0) _spots[idx] = previous;
       }
-      await refreshFromServer();
+      await refreshFromServer(force: true);
       return false;
     }
 
@@ -246,17 +296,30 @@ class BhookhRadarController extends ChangeNotifier {
     } catch (_) {
       // Local record fail ho to bhi vote ho chuka hai
     }
-    await refreshFromServer();
+    await refreshFromServer(force: true);
     return true;
   }
 
   /// Quick report (Open now / Closed / Crowded). Spot ke paas hona zaroori hai.
+  /// Optimistic: screen turant badalti hai, server mana kare to purani state wapas aa jaati hai.
   Future<bool> reportSpot(
     String spotId,
     SpotReportKind kind,
     double lat,
     double lng,
   ) async {
+    final int index = _spots.indexWhere((SpotModel s) => s.id == spotId);
+    final SpotModel? before = index >= 0 ? _spots[index] : null;
+    if (before != null && kind != SpotReportKind.closed) {
+      _spots[index] = before.copyWith(
+        lastVerifiedAt: DateTime.now().toUtc(),
+        activeAlert: kind == SpotReportKind.crowded
+            ? SpotAlert.heavyRush
+            : before.activeAlert,
+      );
+      notifyListeners();
+    }
+
     try {
       await _repository.reportSpot(
         spotId: spotId,
@@ -266,11 +329,16 @@ class BhookhRadarController extends ChangeNotifier {
       );
     } catch (e) {
       _lastError = _friendlyError(e);
+      if (before != null) {
+        final int idx = _spots.indexWhere((SpotModel s) => s.id == spotId);
+        if (idx >= 0) _spots[idx] = before;
+      }
       notifyListeners();
+      await refreshFromServer(force: true);
       return false;
     }
     _lastError = null;
-    await refreshFromServer();
+    await refreshFromServer(force: true);
     return true;
   }
 
@@ -284,19 +352,41 @@ class BhookhRadarController extends ChangeNotifier {
     if (_spots.length != before) notifyListeners();
   }
 
+  /// Optimistic: spot turant hat jaata hai, server mana kare to wapas aa jaata hai.
   Future<bool> deleteSpot(String spotId) async {
+    final int index = _spots.indexWhere((SpotModel s) => s.id == spotId);
+    final SpotModel? removed = index >= 0 ? _spots[index] : null;
+    if (removed != null) {
+      _spots.removeAt(index);
+      notifyListeners();
+    }
+
     try {
       await _repository.deleteSpot(spotId: spotId);
     } catch (e) {
       _lastError = _friendlyError(e);
+      if (removed != null) {
+        _spots.insert(index.clamp(0, _spots.length), removed);
+      }
       notifyListeners();
       return false;
     }
-    _spots.removeWhere((SpotModel s) => s.id == spotId);
     _lastError = null;
-    notifyListeners();
-    await refreshFromServer();
+    await refreshFromServer(force: true);
     return true;
+  }
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _refreshDebouncer.dispose();
+    super.dispose();
   }
 
   void replaceAllSpots(List<SpotModel> newSpots) {

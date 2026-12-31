@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -13,6 +15,7 @@ import '../services/location_service.dart';
 import '../ui/glass.dart';
 import '../ui/ui_tokens.dart';
 import '../widgets/selected_spot_card.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/spot_pin.dart';
 import '../widgets/spot_tile.dart';
 
@@ -24,9 +27,13 @@ class MapRadarScreen extends StatefulWidget {
   /// Chune hue spot ki id. HomeShell ka beech wala button isi se + ya x banta hai.
   final ValueNotifier<String?> selection;
 
+  /// Spots abhi load ho rahe hain (list ki jagah skeleton dikhta hai)
+  final bool isLoading;
+
   const MapRadarScreen({
     super.key,
     required this.selection,
+    this.isLoading = false,
     this.initialSpots,
     this.onSpotSelected,
     this.tileProvider,
@@ -428,6 +435,10 @@ class _MapRadarScreenState extends State<MapRadarScreen>
 
   Widget _buildSheet(List<SpotModel> visible, LangController lang) {
     final bool filtered = _openNowOnly || _lateNightOnly;
+    final bool showSkeleton = widget.isLoading && _allSpots.isEmpty;
+    final int bodyCount =
+        showSkeleton ? 1 : (visible.isEmpty ? 1 : visible.length);
+
     return DraggableScrollableSheet(
       initialChildSize: 0.32,
       minChildSize: 0.14,
@@ -437,51 +448,60 @@ class _MapRadarScreenState extends State<MapRadarScreen>
         return Glass(
           radius: 28,
           padding: EdgeInsets.zero,
-          child: ListView(
+          // ListView.builder: sirf dikhne wale spots bante hain, sab ek saath nahi
+          child: ListView.builder(
             controller: controller,
             padding: const EdgeInsets.only(bottom: 16),
-            children: <Widget>[
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(top: 10, bottom: 12),
-                  decoration: BoxDecoration(
-                    color: Colors.white38,
-                    borderRadius: BorderRadius.circular(2),
+            itemCount: 2 + bodyCount,
+            itemBuilder: (BuildContext context, int index) {
+              if (index == 0) {
+                return Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(top: 10, bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white38,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        lang.t('sheet.title'),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 17,
+                );
+              }
+              if (index == 1) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          lang.t('sheet.title'),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 17,
+                          ),
                         ),
                       ),
-                    ),
-                    GlassPill(
-                      selected: true,
-                      radius: 14,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
+                      GlassPill(
+                        selected: true,
+                        radius: 14,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          showSkeleton ? '...' : '${visible.length}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
                       ),
-                      child: Text(
-                        '${visible.length}',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (visible.isEmpty)
-                Padding(
+                    ],
+                  ),
+                );
+              }
+              if (showSkeleton) {
+                return const SpotSkeletonList();
+              }
+              if (visible.isEmpty) {
+                return Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
                     filtered
@@ -495,18 +515,17 @@ class _MapRadarScreenState extends State<MapRadarScreen>
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white70),
                   ),
-                )
-              else
-                ...visible.map((SpotModel spot) {
-                  return SpotTile(
-                    spot: spot,
-                    selected: _activeSpot?.id == spot.id,
-                    subtitle:
-                        '${lang.statusLabel(spot.effectiveStatus)} • ${_infoLine(spot, lang)}',
-                    onTap: () => _selectSpot(spot),
-                  );
-                }),
-            ],
+                );
+              }
+              final SpotModel spot = visible[index - 2];
+              return SpotTile(
+                spot: spot,
+                selected: _activeSpot?.id == spot.id,
+                subtitle:
+                    '${lang.statusLabel(spot.effectiveStatus)} • ${_infoLine(spot, lang)}',
+                onTap: () => _selectSpot(spot),
+              );
+            },
           ),
         );
       },
@@ -519,13 +538,17 @@ class _MapRadarScreenState extends State<MapRadarScreen>
     final List<SpotModel> visible = _nearbySpots;
     final double inset = shellInset(context);
     final SpotModel? active = _activeSpot;
+    final double sideMargin = math.max(
+      12.0,
+      (MediaQuery.sizeOf(context).width - Ui.maxContentWidth) / 2,
+    );
 
     return Stack(
       children: <Widget>[
         Positioned.fill(child: _buildMap(visible, active)),
         Positioned(
-          left: 12,
-          right: 12,
+          left: sideMargin,
+          right: sideMargin,
           top: 0,
           child: SafeArea(
             bottom: false,
@@ -624,6 +647,8 @@ class _MapRadarScreenState extends State<MapRadarScreen>
         ),
         // List wali sheet: spot chunne par halki hokar gayab, hatne par wapas
         Positioned.fill(
+          left: sideMargin,
+          right: sideMargin,
           bottom: inset,
           child: IgnorePointer(
             ignoring: active != null,
@@ -636,8 +661,8 @@ class _MapRadarScreenState extends State<MapRadarScreen>
         ),
         // Chuna hua spot ka card: neeche se slide + fade
         Positioned(
-          left: 12,
-          right: 12,
+          left: sideMargin,
+          right: sideMargin,
           bottom: inset,
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 240),
